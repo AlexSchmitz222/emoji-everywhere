@@ -38,6 +38,7 @@ OFF_PURPOSES = {IBus.InputPurpose.PASSWORD, IBus.InputPurpose.PIN, IBus.InputPur
 OFF_HINTS = IBus.InputHints.HIDDEN_TEXT | IBus.InputHints.NO_EMOJI
 CODE_RE = re.compile(r'^[\w+\-]+$')
 
+SHELL_ENTRY = ':shell-entry'  # von der Extension gemeldet: Eingabefeld der Shell hat den Fokus
 DBUS_NAME = 'io.github.EmojiEverywhere'
 DBUS_PATH = '/io/github/EmojiEverywhere'
 DBUS_XML = '''
@@ -147,7 +148,10 @@ class Shared:
             eng.apply_settings()
 
     def is_active(self):
-        return self.enabled and self.focused_app not in self.excluded
+        # SHELL_ENTRY: Suchfeld & Co. der GNOME Shell - die Shell fängt dort ↓, Tab,
+        # Enter selbst ab, das Popup wäre nicht bedienbar
+        return (self.enabled and self.focused_app != SHELL_ENTRY
+                and self.focused_app not in self.excluded)
 
     # -- Gelerntes ---------------------------------------------------------
 

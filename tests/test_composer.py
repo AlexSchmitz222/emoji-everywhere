@@ -247,13 +247,37 @@ class ReopenTest(unittest.TestCase):
         self.assertEqual(a.text, 'hi 😂')
         self.assertEqual(a.popup, [])
 
-    def test_click_at_end_of_word_reopens(self):
+    def test_click_does_not_reopen(self):
         a = self.app()
         a.type(':fi x')
-        a.click(3)                           # hinter ":fi"
+        a.click(3)                           # hinter ":fi" - ein Klick ist kein Tippen
+        self.assertEqual(a.popup, [])
+
+    def test_opening_file_with_word_at_cursor_does_not_open(self):
+        a = self.app()
+        a.c.reset()                          # Fokus auf neues Dokument
+        a.text, a.cur = 'Daumen :thu und so', 11
+        a._report()
+        self.assertEqual(a.popup, [])
+        a.key('End')
+        self.assertEqual(a.popup, [])        # Cursor am Ende, nicht an einem :wort
+
+    def test_arrow_back_to_word_end_reopens(self):
+        a = self.app()
+        a.type(':fi x')
+        a.key('Left')                        # ":fi |x" -> kein :wort direkt davor
+        self.assertEqual(a.popup, [])
+        a.key('Left')                        # ":fi| x"
         self.assertEqual(a.popup, ['🔥'])
         a.key('Tab')
         self.assertEqual(a.text, '🔥 x')
+
+    def test_typing_after_arrow_disarms(self):
+        a = self.app()
+        a.type('ab')
+        a.key('Left')
+        a.type(':')                          # ":" mitten im Wort -> kein Popup
+        self.assertEqual(a.popup, [])
 
     def test_cursor_inside_word_does_not_reopen(self):
         a = self.app()
@@ -344,11 +368,11 @@ class VariantTest(unittest.TestCase):
         a.c.fuzzy = False
         return a
 
-    def test_default_is_neutral_with_hint(self):
+    def test_default_is_neutral_without_hint(self):
         a = self.app()
         a.type(':thu')
         self.assertEqual(a.popup[:2], ['👍', '👎'])
-        self.assertEqual(a.hint, '→ Hautfarben')
+        self.assertIsNone(a.hint)                       # › in der Liste reicht
 
     def test_right_opens_variants_enter_picks(self):
         a = self.app()
@@ -396,19 +420,19 @@ class VariantTest(unittest.TestCase):
         a = self.app()
         a.type(':zap')
         self.assertEqual(a.popup, ['⚡'])
-        self.assertEqual(a.hint, '→ Hautfarben')        # Zeile bleibt stehen (kein Springen)
         self.assertTrue(a.c.process(None, 'Right', False))
         self.assertTrue(a.c.active)
         self.assertEqual(a.popup, ['⚡'])
 
-    def test_hint_constant_while_navigating(self):
+    def test_hint_only_in_variant_view(self):
         a = self.app()
         a.type(':thu')
-        hints = set()
         for _ in range(3):
-            hints.add(a.hint)
+            self.assertIsNone(a.hint)
             a.key('Down')
-        self.assertEqual(hints, {'→ Hautfarben'})
+        a.key('Up'); a.key('Up'); a.key('Up')
+        a.key('Right')
+        self.assertEqual(a.hint, '← zurück')
         a.c.show_hint = False
         a.key('Down')
         self.assertIsNone(a.hint)
@@ -416,7 +440,7 @@ class VariantTest(unittest.TestCase):
     def test_horizontal_up_down(self):
         a = self.app(horizontal=True)
         a.type(':thu')
-        self.assertEqual(a.hint, '↑ Hautfarben')
+        self.assertIsNone(a.hint)
         a.key('Up')
         self.assertEqual(a.hint, '↓ zurück')
         a.key('Right'); a.key('Right')                  # in der Leiste: ←/→ wählen

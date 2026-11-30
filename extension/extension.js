@@ -7,6 +7,7 @@
 //    "In <App> ausschalten" und "Einstellungen"
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import IBus from 'gi://IBus';
 import Shell from 'gi://Shell';
@@ -23,6 +24,9 @@ const DBUS_IFACE = 'io.github.EmojiEverywhere';
 const ICON = 'face-smile-symbolic';
 const ENGINE = 'emoji-everywhere';
 const MAX_RESTARTS_PER_MIN = 3;
+// Eingabefelder der Shell selbst (Suche, Alt+F2): die Shell fängt dort ↓, Tab und
+// Enter ab, bevor IBus sie sieht - das Popup wäre nicht bedienbar, also aus.
+const SHELL_ENTRY = ':shell-entry';
 
 const EmojiToggle = GObject.registerClass(
 class EmojiToggle extends QuickMenuToggle {
@@ -100,6 +104,8 @@ export default class EmojiEverywhereExtension extends Extension {
         Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
 
         this._focusId = global.display.connect('notify::focus-window', () => this._onFocus());
+        this._inShellEntry = false;
+        this._keyFocusId = global.stage.connect('notify::key-focus', () => this._onKeyFocus());
         // Engine (neu) gestartet -> sofort aktuellen Stand melden.
         // Engine weg (Absturz, IBus-Neustart) -> wieder anwerfen, siehe _ensureEngine.
         this._engineRunning = false;
@@ -109,7 +115,7 @@ export default class EmojiEverywhereExtension extends Extension {
             Gio.BusNameWatcherFlags.NONE,
             () => {
                 this._engineRunning = true;
-                this._send(this._appId);
+                this._sendFocus();
             },
             () => {
                 const wasRunning = this._engineRunning;
@@ -136,6 +142,7 @@ export default class EmojiEverywhereExtension extends Extension {
 
     disable() {
         global.display.disconnect(this._focusId);
+        global.stage.disconnect(this._keyFocusId);
         Gio.bus_unwatch_name(this._watchId);
         this._ibusIds.forEach(id => this._ibus.disconnect(id));
         this._ibus = null;
@@ -157,8 +164,22 @@ export default class EmojiEverywhereExtension extends Extension {
         const app = this._tracker.get_window_app(win);
         this.focusedApp = app;
         this._appId = app?.get_id() ?? win.get_wm_class() ?? '';
-        this._send(this._appId);
+        this._sendFocus();
         this._indicator?.toggle._syncSubtitle();
+    }
+
+    _onKeyFocus() {
+        // Shell-Textfeld (St.Entry -> Clutter.Text) hat die Tastatur? App-Fenster
+        // haben in der Stage keinen Clutter.Text als Fokus.
+        const inEntry = global.stage.key_focus instanceof Clutter.Text;
+        if (inEntry !== this._inShellEntry) {
+            this._inShellEntry = inEntry;
+            this._sendFocus();
+        }
+    }
+
+    _sendFocus() {
+        this._send(this._inShellEntry ? SHELL_ENTRY : this._appId);
     }
 
     _scheduleCheck(seconds) {

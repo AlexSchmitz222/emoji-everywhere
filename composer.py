@@ -74,6 +74,9 @@ EMOTICONS = {
 }
 _EMOTICONS_LONGEST_FIRST = sorted(EMOTICONS, key=len, reverse=True)
 BOUNDARY_CHARS = ' .,!?'
+# Tasten, nach denen das Popup an einem :wort wieder aufgehen darf
+CURSOR_KEYS = {'Left', 'Right', 'Up', 'Down', 'Home', 'End', 'Delete', 'BackSpace',
+               'KP_Left', 'KP_Right', 'KP_Up', 'KP_Down', 'KP_Home', 'KP_End', 'KP_Delete'}
 
 SKIN_TONE_NAMES = {'\U0001F3FB': 'hell', '\U0001F3FC': 'mittelhell', '\U0001F3FD': 'mittel',
                    '\U0001F3FE': 'mitteldunkel', '\U0001F3FF': 'dunkel'}
@@ -221,7 +224,7 @@ class Composer:
         self.horizontal = False  # waagerechte Leiste (nur Emoji, ohne Namen)
         self.emoticons = False   # :) -> 🙂 usw. am Wortende
         self.learn = True        # False in privaten Feldern (Inkognito): nichts merken
-        self.show_hint = True    # Hinweiszeile "→ Hautfarben" im Popup
+        self.show_hint = True    # Hinweiszeile "← zurück" in der Varianten-Ansicht
         self.prev = None         # Zeichen vor dem Cursor (None = unbekannt)
         self.tail = None         # Text vor dem Cursor, soweit bekannt (None = unbekannt)
         self.has_surrounding = False  # App meldet den Text um den Cursor
@@ -229,6 +232,7 @@ class Composer:
         self.query = ''
         self.reopened = None     # Wort (ohne ":"), zu dem das Popup wieder offen ist
         self.dismissed = False   # Esc gedrückt: dieses Wort in Ruhe lassen
+        self.armed = False       # Cursor wurde per Taste bewegt -> Wieder-Öffnen erlaubt
         self.variant_base = None  # Emoji, dessen Hautfarben gerade gezeigt werden
         self._saved = None       # (kandidaten, auswahl) der Hauptliste
         self.cands = []
@@ -242,6 +246,7 @@ class Composer:
         self.query = ''
         self.reopened = None
         self.dismissed = False
+        self.armed = False
         self.variant_base = None
         self.cands = []
         self.prev = None
@@ -276,6 +281,10 @@ class Composer:
         word = m.group(1)
         if self.dismissed or len(word) < self.min_query:
             self._close_reopened()
+            return
+        # Nur aufgehen, wenn DU per Taste ans Wort gegangen bist - nicht weil der
+        # Cursor beim Öffnen einer Datei oder nach dem Einfügen zufällig dort steht.
+        if self.reopened is None and not self.armed:
             return
         if word != self.reopened:
             self._show_reopened(word)
@@ -482,21 +491,21 @@ class Composer:
         self._render()
 
     def _hint(self):
-        """Hinweiszeile: fester Text je Ansicht, damit das Popup nicht springt."""
-        if not self.show_hint or not self.cands:
-            return None
-        if self.variant_base is not None:
-            return '↓ zurück' if self.horizontal else '← zurück'
-        return '↑ Hautfarben' if self.horizontal else '→ Hautfarben'
+        """Hinweiszeile nur in der Varianten-Ansicht ("← zurück")."""
+        if not self.show_hint or self.variant_base is None:
+            return None  # in der Hauptliste markiert › die Emoji mit Hautfarben
+        return '↓ zurück' if self.horizontal else '← zurück'
 
     def _pass(self, ch, backspace=False):
         """Taste geht an die App: unser Bild vom Text vor dem Cursor nachführen."""
         if backspace:
             self.prev = None
+            self.armed = True
             if self.tail:
                 self.tail = self.tail[:-1]
         else:
             self.prev = ch
+            self.armed = False
             if self.tail is not None and ch:
                 self.tail += ch
 
@@ -520,6 +529,7 @@ class Composer:
             self._pass(None, backspace=True)
         else:  # Pfeiltasten, Pos1 ...: Text vor dem Cursor unbekannt bis zur nächsten Meldung
             self.prev = self.tail = None
+            self.armed = key in CURSOR_KEYS
         return False
 
     def _convert_emoticon_before_cursor(self, ch):
