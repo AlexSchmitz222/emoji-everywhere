@@ -132,6 +132,13 @@ class T(unittest.TestCase):
         self.assertFalse(self.c.active)
         self.assertEqual(self.ui.out, ':jo')
 
+    def test_system_keys_keep_popup(self):
+        self.type(':jo')
+        for k in ('Print', 'XF86AudioRaiseVolume'):
+            self.assertFalse(self.key(k))
+        self.assertTrue(self.c.active)
+        self.assertEqual(self.ui.cands[0][0], '😂')
+
     def test_double_colon(self):
         self.type('::jo')
         self.key('Return')

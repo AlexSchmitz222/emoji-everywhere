@@ -3,6 +3,8 @@
 `:name` tippen und am Cursor geht ein Popup mit passenden Emoji auf, wie in Discord oder WhatsApp.
 Das funktioniert in allen Apps, die IBus nutzen (GNOME unter Wayland).
 
+<!-- SCREENSHOTS-POPUP -->
+
 | Taste | Wirkung |
 |---|---|
 | `:` + 2 Zeichen | Vorschläge erscheinen |
@@ -39,6 +41,8 @@ Die Shell-Extension lädt GNOME unter Wayland erst nach dem nächsten Ab- und An
   - *Gelernt:* häufig benutzte Emoji ansehen, Gewichte ändern, einzelne vergessen oder alles zurücksetzen
 
 Alle Änderungen wirken sofort, ein Neustart ist nicht nötig.
+
+<p align="center"><img src="docs/settings.png" width="480" alt="Einstellungsfenster: Engine-Status, Vorschläge, Anzeige und Sprachen"></p>
 
 ## Bekannte Grenzen
 

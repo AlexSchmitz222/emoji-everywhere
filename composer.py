@@ -28,6 +28,11 @@ MODIFIER_KEYS = {
 WORD_AT_END = re.compile(r'(?:^|(?<=[^\w:/])):([\w+\-]+)$')
 
 
+def is_system_key(key):
+    """Tasten, die nichts mit dem Text zu tun haben (Screenshot, Medien, Helligkeit …)."""
+    return key in ('Print', 'Sys_Req') or key.startswith('XF86')
+
+
 def is_name_char(ch):
     return ch.isalnum() or ch in '_+-'
 
@@ -237,8 +242,8 @@ class Composer:
     def process(self, ch, key, has_mod):
         """ch: getipptes Zeichen oder None, key: Keyval-Name, has_mod: Strg/Alt/Super.
         Gibt True zurück, wenn die Taste verschluckt wurde."""
-        if key in MODIFIER_KEYS:
-            return False
+        if key in MODIFIER_KEYS or is_system_key(key):
+            return False  # z. B. Druck, Lautstärke: Popup bleibt offen
         if self.reopened is not None:
             return self._process_reopened(ch, key, has_mod)
         if not self.active:
