@@ -170,6 +170,7 @@ class Composer:
         self.on_use = on_use
         self.min_query = min_query
         self.fuzzy = fuzzy
+        self.horizontal = False  # waagerechte Leiste (nur Emoji, ohne Namen)
         self.prev = None      # zuletzt getipptes Zeichen (None = unbekannt)
         self.active = False
         self.query = ''
@@ -215,8 +216,8 @@ class Composer:
                 self.active = False
                 self.ui.hide()
             return True
-        if key in ('Up', 'KP_Up', 'Down', 'KP_Down') and self.cands:
-            step = -1 if 'Up' in key else 1
+        step = self._nav_step(key) if self.cands else 0
+        if step:
             self.sel = (self.sel + step) % len(self.cands)
             self._render()
             return True
@@ -252,6 +253,15 @@ class Composer:
             self._pick(self.cands[i][0])
 
     # -- intern ------------------------------------------------------------
+
+    def _nav_step(self, key):
+        """Auswahl verschieben? ↑/↓ immer; ←/→ nur in der waagerechten Leiste
+        (in der senkrechten Liste bewegen sie wie gewohnt den Cursor)."""
+        if key in ('Up', 'KP_Up') or (self.horizontal and key in ('Left', 'KP_Left')):
+            return -1
+        if key in ('Down', 'KP_Down') or (self.horizontal and key in ('Right', 'KP_Right')):
+            return 1
+        return 0
 
     def _idle(self, ch, has_mod):
         if has_mod:

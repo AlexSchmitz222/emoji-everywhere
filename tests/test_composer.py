@@ -112,6 +112,26 @@ class T(unittest.TestCase):
         self.assertEqual(ix.search('hea')[0][0], '❤️')
         self.assertEqual(ix.search('hea', {'♥️': 3})[0][0], '♥️')
 
+    def test_horizontal_left_right_navigate(self):
+        ix = EmojiIndex([['😓', ['sweat'], []], ['😅', ['sweat_smile'], []], ['💦', ['sweat_drops'], []]])
+        c = Composer(ix, self.ui)
+        c.horizontal = True
+        for ch in ':swe':
+            c.process(ch, ch, False)
+        self.assertTrue(c.process(None, 'Right', False))
+        self.assertEqual(self.ui.cursor, 1)
+        self.assertTrue(c.process(None, 'Left', False))
+        self.assertEqual(self.ui.cursor, 0)
+        self.assertTrue(c.process(None, 'Left', False))   # wrap ans Ende
+        self.assertEqual(self.ui.cursor, 2)
+        self.assertTrue(c.active)
+
+    def test_vertical_left_right_move_cursor(self):
+        self.type(':jo')
+        self.assertFalse(self.key('Left'))   # Taste geht an die App
+        self.assertFalse(self.c.active)
+        self.assertEqual(self.ui.out, ':jo')
+
     def test_double_colon(self):
         self.type('::jo')
         self.key('Return')

@@ -211,6 +211,7 @@ class EmojiEngine(IBus.Engine):
         self.composer.index = s.index
         self.composer.min_query = s.min_chars
         self.composer.fuzzy = s.fuzzy
+        self.composer.horizontal = not s.show_names
         # Mit Namen: Liste untereinander (Discord). Nur Emoji: Leiste nebeneinander (WhatsApp).
         self.table.set_orientation(IBus.Orientation.VERTICAL if s.show_names
                                    else IBus.Orientation.HORIZONTAL)
