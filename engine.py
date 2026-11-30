@@ -6,6 +6,7 @@ Einstellungen kommen aus GSettings (Schema liegt in extension/schemas und wird
 auch von der Shell-Extension benutzt). Die Extension meldet per D-Bus, welche
 App gerade den Fokus hat; unter Wayland weiß die Engine das selbst nicht.
 """
+import faulthandler
 import json
 import logging
 import os
@@ -55,6 +56,11 @@ os.makedirs(emojidb.CACHE_DIR, exist_ok=True)
 logging.basicConfig(filename=LOG_FILE, level=logging.INFO,
                     format='%(asctime)s %(levelname)s %(message)s')
 log = logging.getLogger('emoji-everywhere')
+
+# Abstürze in C-Code (Segfault in GLib o. ä.) erscheinen sonst nirgends:
+# faulthandler schreibt dann wenigstens den Python-Stack ins Log.
+_crash_log = open(LOG_FILE, 'a', buffering=1)  # noqa: SIM115 (muss offen bleiben)
+faulthandler.enable(file=_crash_log, all_threads=True)
 
 
 def read_json(path, default):
