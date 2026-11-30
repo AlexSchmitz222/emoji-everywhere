@@ -189,8 +189,91 @@ function resetUsage() {
 
 // ---------------------------------------------------------------- Seiten
 
+/** Status-Zeile: läuft die Engine, ist 🙂 aktiv, ist alles eingeschaltet? Live. */
+function statusGroup(page, settings) {
+    const group = new Adw.PreferencesGroup();
+    const row = new Adw.ActionRow({title: 'Engine', use_markup: false});
+    const icon = new Gtk.Image({pixel_size: 24});
+    row.add_prefix(icon);
+    const restart = new Gtk.Button({
+        label: 'IBus neu starten', valign: Gtk.Align.CENTER,
+        tooltip_text: 'Startet IBus und damit die Engine neu',
+    });
+    restart.connect('clicked', () => {
+        try {
+            GLib.spawn_command_line_async('ibus restart');
+            restart.sensitive = false;
+            row.subtitle = 'Wird neu gestartet …';
+            GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 4, () => {
+                restart.sensitive = true;
+                update();
+                return GLib.SOURCE_REMOVE;
+            });
+        } catch (e) {
+            row.subtitle = `Neustart fehlgeschlagen: ${e.message}`;
+        }
+    });
+    row.add_suffix(restart);
+    group.add(row);
+
+    const sources = new Gio.Settings({schema_id: 'org.gnome.desktop.input-sources'});
+    let running = false;
+
+    const update = () => {
+        // mru-sources[0] ist die gerade aktive Eingabequelle
+        const mru = sources.get_value('mru-sources').deepUnpack();
+        const active = mru.length && mru[0][0] === 'ibus' && mru[0][1] === 'emoji-everywhere';
+        const configured = sources.get_value('sources').deepUnpack()
+            .some(([t, id]) => t === 'ibus' && id === 'emoji-everywhere');
+        let state, text;
+        if (!running) {
+            state = 'error';
+            text = configured
+                ? 'Läuft nicht. Ein IBus-Neustart startet sie wieder.'
+                : 'Läuft nicht und ist nicht als Eingabequelle eingerichtet (install.sh ausführen).';
+        } else if (!active) {
+            state = 'warning';
+            text = 'Läuft, aber 🙂 ist nicht die aktive Eingabequelle. Umschalten mit Super+Leertaste.';
+        } else if (!settings.get_boolean('enabled')) {
+            state = 'warning';
+            text = 'Läuft, Vorschläge sind aber ausgeschaltet.';
+        } else {
+            state = 'success';
+            text = 'Läuft und ist aktiv.';
+        }
+        icon.icon_name = {success: 'emblem-ok-symbolic', warning: 'dialog-warning-symbolic',
+            error: 'dialog-error-symbolic'}[state];
+        for (const c of ['success', 'warning', 'error'])
+            icon.remove_css_class(c);
+        icon.add_css_class(state);
+        row.subtitle = text;
+        restart.visible = !running && configured;
+    };
+
+    const watchId = Gio.bus_watch_name(Gio.BusType.SESSION, DBUS_NAME, Gio.BusNameWatcherFlags.NONE,
+        () => {
+            running = true;
+            update();
+        },
+        () => {
+            running = false;
+            update();
+        });
+    const ids = [
+        [sources, sources.connect('changed', update)],
+        [settings, settings.connect('changed::enabled', update)],
+    ];
+    page.connect('destroy', () => {
+        Gio.bus_unwatch_name(watchId);
+        ids.forEach(([obj, id]) => obj.disconnect(id));
+    });
+    update();
+    return group;
+}
+
 function generalPage(window, settings) {
     const page = new Adw.PreferencesPage({title: 'Allgemein', icon_name: 'face-smile-symbolic'});
+    page.add(statusGroup(page, settings));
 
     // Vorschläge
     const g = new Adw.PreferencesGroup({

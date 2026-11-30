@@ -293,20 +293,36 @@ class Factory(IBus.Factory):
         super().__init__(connection=bus.get_connection(), object_path=IBus.PATH_FACTORY)
         self.bus = bus
         self.shared = shared
-        # Referenz behalten! IBus übernimmt das Objekt nicht, sonst räumt Python es
-        # sofort wieder ab und IBus redet mit einer toten Engine.
-        self.engines = {}
+        # Referenzen halten, solange IBus die Engine benutzt! IBus übernimmt das
+        # Objekt nicht, sonst räumt Python es sofort ab und IBus redet ins Leere.
+        # Aber: Nach "Destroy" (passiert z. B. beim Anmelden) ist die Engine tot und
+        # hat keinen Objektpfad mehr. Sie darf dann NIE wieder zurückgegeben werden,
+        # sonst stürzt libibus beim Antworten ab (g_variant_new("(o)", NULL)).
+        self.engines = {}  # objektpfad -> engine
+        self.counter = 0
 
     def do_create_engine(self, engine_name):
         try:
-            if engine_name not in self.engines:
-                path = f'/org/freedesktop/IBus/Engine/EmojiEverywhere/{len(self.engines) + 1}'
-                self.engines[engine_name] = EmojiEngine(self.bus, path, self.shared)
-                log.info('Engine %s erzeugt', engine_name)
-            return self.engines[engine_name]
+            self.counter += 1
+            path = f'/org/freedesktop/IBus/Engine/EmojiEverywhere/{self.counter}'
+            engine = EmojiEngine(self.bus, path, self.shared)
+            self.engines[path] = engine
+            engine.connect('destroy', self._on_destroy, path)
+            log.info('Engine %s erzeugt (%s)', engine_name, path)
+            return engine
         except Exception:
             log.exception('Engine konnte nicht erzeugt werden')
             raise
+
+    def _on_destroy(self, engine, path):
+        # Erst im nächsten Durchlauf loslassen, nicht mitten im Destroy
+        def release():
+            self.engines.pop(path, None)
+            if engine in self.shared.engines:
+                self.shared.engines.remove(engine)
+            log.info('Engine %s freigegeben', path)
+            return GLib.SOURCE_REMOVE
+        GLib.idle_add(release)
 
 
 def engine_desc(layout='de'):
