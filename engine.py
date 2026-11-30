@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""IBus-Engine: :name tippen -> Popup mit Emoji am Cursor.
+
+Einstellungen kommen aus GSettings (Schema liegt in extension/schemas und wird
+auch von der Shell-Extension benutzt). Die Extension meldet per D-Bus, welche
+App gerade den Fokus hat; unter Wayland weiß die Engine das selbst nicht.
+"""
+import json
+import logging
+import os
+import sys
+
+import gi
+
+gi.require_version('IBus', '1.0')
+from gi.repository import Gio, GLib, IBus  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import emojidb  # noqa: E402
+from composer import Composer, EmojiIndex, Usage  # noqa: E402
+
+ENGINE_NAME = 'emoji-everywhere'
+BUS_NAME = 'org.freedesktop.IBus.EmojiEverywhere'
+PAGE_SIZE = 9
+
+SCHEMA_ID = 'org.gnome.shell.extensions.emoji-everywhere'
+SCHEMA_DIR = os.path.join(HERE, 'extension', 'schemas')
+DEFAULTS = {'enabled': True, 'languages': ['en', 'de'], 'min-chars': 2, 'excluded-apps': [],
+            'fuzzy': True, 'show-names': True}
+
+DBUS_NAME = 'io.github.EmojiEverywhere'
+DBUS_PATH = '/io/github/EmojiEverywhere'
+DBUS_XML = '''
+<node>
+  <interface name="io.github.EmojiEverywhere">
+    <method name="SetFocusedApp"><arg type="s" name="app_id" direction="in"/></method>
+    <method name="ResetUsage"/>
+    <method name="GetUsage"><arg type="s" name="json" direction="out"/></method>
+    <method name="SetWeight">
+      <arg type="s" name="emoji" direction="in"/>
+      <arg type="d" name="weight" direction="in"/>
+    </method>
+  </interface>
+</node>'''
+
+DATA_DIR = os.path.join(os.environ.get('XDG_DATA_HOME', os.path.expanduser('~/.local/share')),
+                        'emoji-everywhere')
+USAGE = os.path.join(DATA_DIR, 'usage.json')
+LOG_FILE = os.path.join(emojidb.CACHE_DIR, 'engine.log')
+
+# Nur Start/Fehler, niemals getippte Zeichen
+os.makedirs(emojidb.CACHE_DIR, exist_ok=True)
+logging.basicConfig(filename=LOG_FILE, level=logging.INFO,
+                    format='%(asctime)s %(levelname)s %(message)s')
+log = logging.getLogger('emoji-everywhere')
+
+
+def read_json(path, default):
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def open_settings():
+    try:
+        src = Gio.SettingsSchemaSource.new_from_directory(
+            SCHEMA_DIR, Gio.SettingsSchemaSource.get_default(), False)
+        schema = src.lookup(SCHEMA_ID, False)
+        if schema:
+            return Gio.Settings.new_full(schema, None, None)
+    except GLib.Error as err:
+        log.warning('Schema nicht ladbar (%s), nutze Standardwerte', err.message)
+    return None
+
+
+class Shared:
+    """Einstellungen, Index und Gelerntes, geteilt von allen Engine-Instanzen."""
+
+    def __init__(self):
+        self.settings = open_settings()
+        self.usage = Usage(read_json(USAGE, {}))
+        self.focused_app = ''
+        self.engines = []
+        self.langs = None
+        self.index = None
+        self._save_pending = False
+        self._load()
+        if self.settings:
+            self.settings.connect('changed', lambda *_: self._load())
+
+    def _get(self, key):
+        if self.settings:
+            return self.settings.get_value(key).unpack()
+        return DEFAULTS[key]
+
+    def _load(self):
+        self.enabled = self._get('enabled')
+        self.min_chars = self._get('min-chars')
+        self.fuzzy = self._get('fuzzy')
+        self.show_names = self._get('show-names')
+        self.excluded = set(self._get('excluded-apps'))
+        langs = list(self._get('languages')) or ['en']
+        if langs != self.langs:
+            self.langs = langs
+            self.index = EmojiIndex(emojidb.load(langs))
+            log.info('Sprachen: %s', ', '.join(langs))
+        for eng in self.engines:
+            eng.apply_settings()
+
+    def is_active(self):
+        return self.enabled and self.focused_app not in self.excluded
+
+    # -- Gelerntes ---------------------------------------------------------
+
+    def used(self):
+        if not self._save_pending:  # gebündelt speichern
+            self._save_pending = True
+            GLib.timeout_add_seconds(2, self._save)
+
+    def _save(self):
+        self._save_pending = False
+        try:
+            write_json(USAGE, self.usage.to_json())
+        except OSError as err:
+            log.error('usage.json: %s', err)
+        return False
+
+    def reset_usage(self):
+        self.usage.clear()
+        self._save()
+
+    def set_weight(self, e, weight):
+        self.usage.set(e, weight)
+        self._save()
+
+    def top_usage(self, n=60):
+        top = sorted(self.usage.scores().items(), key=lambda kv: -kv[1])
+        return [[e, round(s, 2), self.index.name_of.get(e, '')]
+                for e, s in top[:n] if s >= 0.05]
+
+
+class DBusService:
+    """Kleine Schnittstelle auf dem Session-Bus für Extension und Einstellungen."""
+
+    def __init__(self, shared):
+        self.shared = shared
+        self.node = Gio.DBusNodeInfo.new_for_xml(DBUS_XML)
+        self.owner_id = Gio.bus_own_name(
+            Gio.BusType.SESSION, DBUS_NAME,
+            Gio.BusNameOwnerFlags.ALLOW_REPLACEMENT | Gio.BusNameOwnerFlags.REPLACE,
+            self._on_bus, None, lambda *_: log.warning('D-Bus-Name verloren'))
+
+    def _on_bus(self, conn, _name):
+        conn.register_object(DBUS_PATH, self.node.interfaces[0], self._on_call, None, None)
+
+    def _on_call(self, _conn, _sender, _path, _iface, method, params, inv):
+        try:
+            if method == 'SetFocusedApp':
+                self.shared.focused_app = params.unpack()[0]
+                inv.return_value(None)
+            elif method == 'SetWeight':
+                e, w = params.unpack()
+                self.shared.set_weight(e, w)
+                inv.return_value(None)
+            elif method == 'ResetUsage':
+                self.shared.reset_usage()
+                inv.return_value(None)
+            elif method == 'GetUsage':
+                inv.return_value(GLib.Variant('(s)', (json.dumps(self.shared.top_usage(),
+                                                                ensure_ascii=False),)))
+            else:
+                inv.return_dbus_error('org.freedesktop.DBus.Error.UnknownMethod', method)
+        except Exception as err:
+            log.exception('D-Bus %s', method)
+            inv.return_dbus_error('org.freedesktop.DBus.Error.Failed', str(err))
+
+
+class EmojiEngine(IBus.Engine):
+    __gtype_name__ = 'EmojiEverywhereEngine'
+
+    def __init__(self, bus, path, shared):
+        super().__init__(connection=bus.get_connection(), object_path=path)
+        self.shared = shared
+        self.table = IBus.LookupTable.new(PAGE_SIZE, 0, True, False)
+        for _ in range(PAGE_SIZE):  # keine "1." "2." ... davor
+            self.table.append_label(IBus.Text.new_from_string(''))
+        self.composer = Composer(shared.index, self, shared.usage, shared.used)
+        shared.engines.append(self)
+        self.apply_settings()
+
+    def apply_settings(self):
+        s = self.shared
+        self.composer.index = s.index
+        self.composer.min_query = s.min_chars
+        self.composer.fuzzy = s.fuzzy
+        # Mit Namen: Liste untereinander (Discord). Nur Emoji: Leiste nebeneinander (WhatsApp).
+        self.table.set_orientation(IBus.Orientation.VERTICAL if s.show_names
+                                   else IBus.Orientation.HORIZONTAL)
+        if not s.enabled:
+            self.composer.reset()
+
+    # -- UI-Schnittstelle für Composer ------------------------------------
+
+    def commit(self, text):
+        self.commit_text(IBus.Text.new_from_string(text))
+
+    def show(self, preedit, cands, cursor):
+        t = IBus.Text.new_from_string(preedit)
+        t.append_attribute(IBus.AttrType.UNDERLINE, IBus.AttrUnderline.SINGLE, 0, len(preedit))
+        # COMMIT: verliert das Fenster den Fokus, bleibt der getippte Text stehen
+        self.update_preedit_text_with_mode(t, len(preedit), True, IBus.PreeditFocusMode.COMMIT)
+        if not cands:
+            self.hide_lookup_table()
+            return
+        self.table.clear()
+        names = self.shared.show_names
+        for e, code in cands:
+            self.table.append_candidate(IBus.Text.new_from_string(f'{e}  {code}' if names else e))
+        self.table.set_cursor_pos(cursor)
+        self.update_lookup_table(self.table, True)
+
+    def hide(self):
+        self.hide_lookup_table()
+        self.update_preedit_text(IBus.Text.new_from_string(''), 0, False)
+
+    # -- IBus-Callbacks ----------------------------------------------------
+
+    def do_process_key_event(self, keyval, keycode, state):
+        if state & IBus.ModifierType.RELEASE_MASK:
+            return False
+        try:
+            if not self.shared.is_active():  # abgeschaltet oder App ausgenommen
+                if self.composer.active:
+                    self.composer.flush()
+                return False
+            ch = IBus.keyval_to_unicode(keyval)
+            ch = ch if ch and ch.isprintable() else None
+            mods = IBus.ModifierType.CONTROL_MASK | IBus.ModifierType.MOD1_MASK \
+                | IBus.ModifierType.SUPER_MASK | IBus.ModifierType.MOD4_MASK
+            return self.composer.process(ch, IBus.keyval_name(keyval) or '', bool(state & mods))
+        except Exception:
+            # Tastatur darf nie hängen: Taste einfach durchreichen
+            log.exception('Fehler bei Tastenverarbeitung')
+            try:
+                self.composer.reset()
+            except Exception:
+                pass
+            return False
+
+    def do_candidate_clicked(self, index, button, state):
+        page_start = self.table.get_cursor_pos() // PAGE_SIZE * PAGE_SIZE
+        self.composer.choose(page_start + index)
+
+    def do_cursor_up(self):
+        self.composer.process(None, 'Up', False)
+
+    def do_cursor_down(self):
+        self.composer.process(None, 'Down', False)
+
+    def do_focus_in(self):
+        self.composer.reset()
+
+    def do_focus_out(self):
+        self.composer.reset()
+
+    def do_reset(self):
+        self.composer.reset()
+
+    def do_disable(self):
+        self.composer.reset()
+
+
+class Factory(IBus.Factory):
+    def __init__(self, bus, shared):
+        super().__init__(connection=bus.get_connection(), object_path=IBus.PATH_FACTORY)
+        self.bus = bus
+        self.shared = shared
+        # Referenz behalten! IBus übernimmt das Objekt nicht, sonst räumt Python es
+        # sofort wieder ab und IBus redet mit einer toten Engine.
+        self.engines = {}
+
+    def do_create_engine(self, engine_name):
+        try:
+            if engine_name not in self.engines:
+                path = f'/org/freedesktop/IBus/Engine/EmojiEverywhere/{len(self.engines) + 1}'
+                self.engines[engine_name] = EmojiEngine(self.bus, path, self.shared)
+                log.info('Engine %s erzeugt', engine_name)
+            return self.engines[engine_name]
+        except Exception:
+            log.exception('Engine konnte nicht erzeugt werden')
+            raise
+
+
+def engine_desc(layout='de'):
+    return IBus.EngineDesc(
+        name=ENGINE_NAME,
+        longname='Emoji Everywhere',
+        description=':name tippen für Emoji',
+        language='other',
+        license='MIT',
+        author='',
+        icon='face-smile',
+        layout=layout,
+        symbol='🙂',
+        rank=0,
+    )
+
+
+def main():
+    IBus.init()
+    bus = IBus.Bus()
+    if not bus.is_connected():
+        sys.exit('emoji-everywhere: keine Verbindung zum IBus-Daemon')
+    loop = GLib.MainLoop()
+    bus.connect('disconnected', lambda *_: loop.quit())
+    shared = Shared()
+    factory = Factory(bus, shared)  # noqa: F841  (muss am Leben bleiben)
+    service = DBusService(shared)  # noqa: F841
+    log.info('gestartet (%s), Einstellungen: %s', ' '.join(sys.argv[1:]),
+             'GSettings' if shared.settings else 'Standardwerte')
+
+    if '--ibus' in sys.argv:  # von ibus-daemon gestartet
+        bus.request_name(BUS_NAME, 0)
+    else:  # manuell gestartet (Entwicklung/Test)
+        layout = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--layout=')), 'de')
+        comp = IBus.Component(name=BUS_NAME, description='Emoji Everywhere', version='0.1',
+                              license='MIT', author='', homepage='', textdomain='')
+        comp.add_engine(engine_desc(layout))
+        bus.register_component(comp)
+    loop.run()
+
+
+if __name__ == '__main__':
+    main()

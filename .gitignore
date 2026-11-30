@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+# wird von install.sh erzeugt
+extension/schemas/gschemas.compiled

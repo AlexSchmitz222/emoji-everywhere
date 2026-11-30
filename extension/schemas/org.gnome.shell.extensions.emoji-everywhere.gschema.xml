@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Wird von der Shell-Extension UND der IBus-Engine (engine.py) gelesen. -->
+<schemalist>
+  <schema id="org.gnome.shell.extensions.emoji-everywhere"
+          path="/org/gnome/shell/extensions/emoji-everywhere/">
+    <key name="enabled" type="b">
+      <default>true</default>
+      <summary>Emoji-Vorschläge aktiv</summary>
+    </key>
+    <key name="languages" type="as">
+      <default>['en', 'de']</default>
+      <summary>Sprachen für Emoji-Namen und Schlagwörter</summary>
+      <description>Codes wie in /usr/share/ibus/dicts/emoji-CODE.dict</description>
+    </key>
+    <key name="min-chars" type="i">
+      <range min="1" max="5"/>
+      <default>2</default>
+      <summary>Popup erscheint ab so vielen Zeichen nach dem Doppelpunkt</summary>
+    </key>
+    <key name="fuzzy" type="b">
+      <default>true</default>
+      <summary>Tippfehler-Toleranz (ab 4 Zeichen, ein Fehler)</summary>
+    </key>
+    <key name="show-names" type="b">
+      <default>true</default>
+      <summary>Namen neben den Emoji anzeigen (sonst nur Emoji, waagerecht)</summary>
+    </key>
+    <key name="excluded-apps" type="as">
+      <default>[]</default>
+      <summary>App-IDs (z. B. firefox_firefox.desktop), in denen die Engine still bleibt</summary>
+    </key>
+  </schema>
+</schemalist>

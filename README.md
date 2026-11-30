@@ -1,0 +1,71 @@
+# Emoji Everywhere 🙂
+
+`:name` tippen und am Cursor geht ein Popup mit passenden Emoji auf, wie in Discord oder WhatsApp.
+Das funktioniert in allen Apps, die IBus nutzen (GNOME unter Wayland).
+
+| Taste | Wirkung |
+|---|---|
+| `:` + 2 Zeichen | Vorschläge erscheinen |
+| ↑ / ↓ | auswählen |
+| Enter / Tab / Klick | übernehmen |
+| Esc, Leertaste | abbrechen, der Text bleibt stehen |
+| `:joy:` | wird direkt ersetzt |
+
+- **Kein Ärger mit normalem Text:** Nach Buchstaben und Ziffern löst `:` nichts aus, also bleiben `12:30`, `http://` und `Hinweis:` unverändert.
+- **Lernt mit:** Was du oft benutzt, steht weiter oben, auch vor besser passenden Namen. Hast du einmal `:sweat_smile:` gewählt, steht 😅 bei `:swe` vor 😓. Gewichte halbieren sich nach 14 Tagen ohne Benutzung.
+- **Verzeiht Tippfehler:** Ab 4 Zeichen ist ein Fehler erlaubt (`:smiel` → 😄).
+- **Mehrsprachig:** Neben den Discord-Kurzcodes werden CLDR-Namen und -Schlagwörter in beliebigen Sprachen durchsucht (`:feuer`, `:feu`, `:fire` → 🔥).
+
+## Installation
+
+```bash
+./install.sh     # braucht sudo nur beim ersten Mal (IBus-Komponente)
+./uninstall.sh
+```
+
+Danach wählst du oben rechts die Eingabequelle 🙂 (oder wechselst mit Super+Leertaste).
+Die Shell-Extension lädt GNOME unter Wayland erst nach dem nächsten Ab- und Anmelden.
+
+## Shell-Extension und Einstellungen
+
+- **Schnelleinstellungen:** ein Schalter „Emoji“. Im Menü kannst du die gerade aktive App mit einem Klick ausnehmen.
+- **Einstellungen** (`gnome-extensions prefs emoji-everywhere@alexschmitz222.github.io`):
+  - *Allgemein:* an/aus, Popup ab wie vielen Zeichen, Tippfehler-Toleranz, Namen anzeigen oder nur Emoji (waagerecht), Sprachen
+  - *Apps:* Ausnahmen pro App
+  - *Gelernt:* häufig benutzte Emoji ansehen, Gewichte ändern, einzelne vergessen oder alles zurücksetzen
+
+Alle Änderungen wirken sofort, ein Neustart ist nicht nötig.
+
+## Bekannte Grenzen
+
+Apps, die über X11/XWayland laufen und kein eigenes IBus-Modul mitbringen, bekommen keine Vorschläge.
+Typisches Beispiel ist **VS Code als Snap**: Der Snap erzwingt X11 und bringt das IBus-Modul nicht mit.
+Ob eine App über X11 läuft, zeigt `xlsclients` an.
+Abhilfe: die Version aus dem Paket-Repository nutzen und mit `--enable-wayland-ime` starten.
+
+## Aufbau
+
+```
+engine.py           IBus-Engine (Python): Tasten, Popup, Einstellungen, D-Bus-Schnittstelle
+composer.py         Tipp-Logik, Suche, Fuzzy, Frecency – ohne IBus-Abhängigkeit
+emojidb.py          Emoji-Daten: data/shortcodes.json + /usr/share/ibus/dicts/emoji-*.dict
+extension/          GNOME-Shell-Extension (GNOME 50)
+  extension.js        Fokus-App → Engine (D-Bus), Schnelleinstellungen
+  lib/prefsUi.js      Einstellungsfenster
+  schemas/            GSettings-Schema, auch von der Engine gelesen
+tests/
+```
+
+Die Engine bietet auf dem Session-Bus `io.github.EmojiEverywhere` folgende Methoden an:
+`SetFocusedApp(s)`, `GetUsage() → s`, `SetWeight(s, d)` und `ResetUsage()`.
+
+Engine-Log (nur Start und Fehler, keine Tastendrücke): `~/.cache/emoji-everywhere/engine.log`
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests
+GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR=extension/schemas gjs -m tests/prefs_smoke.js
+```
+
+`data/shortcodes.json` neu erzeugen (braucht ibus-typing-booster): `python3 emojidb.py --shortcodes`

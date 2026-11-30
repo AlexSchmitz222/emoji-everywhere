@@ -1,0 +1,388 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Einstellungsfenster. Absichtlich ohne resource:///-Importe, damit es sich
+// auch außerhalb von gnome-extensions testen lässt (siehe tests/prefs_smoke.js).
+import Adw from 'gi://Adw';
+import Gio from 'gi://Gio';
+import GioUnix from 'gi://GioUnix';
+import GLib from 'gi://GLib';
+import Gtk from 'gi://Gtk';
+
+const DICT_DIR = '/usr/share/ibus/dicts';
+const DBUS_NAME = 'io.github.EmojiEverywhere';
+const DBUS_PATH = '/io/github/EmojiEverywhere';
+const DBUS_IFACE = 'io.github.EmojiEverywhere';
+const USAGE_FILE = GLib.build_filenamev([GLib.get_user_data_dir(), 'emoji-everywhere', 'usage.json']);
+const HALF_LIFE_DAYS = 14;  // wie in composer.py
+
+// ---------------------------------------------------------------- Helfer
+
+const languageNames = (() => {
+    try {
+        return new Intl.DisplayNames(['de'], {type: 'language'});
+    } catch {
+        return null;
+    }
+})();
+
+function languageName(code) {
+    try {
+        const name = languageNames?.of(code.replace('_', '-'));
+        if (name && name !== code)
+            return name;
+    } catch {
+        // unbekannter Code
+    }
+    return code;
+}
+
+function availableLanguages() {
+    const codes = [];
+    try {
+        const en = Gio.File.new_for_path(DICT_DIR).enumerate_children(
+            'standard::name', Gio.FileQueryInfoFlags.NONE, null);
+        let info;
+        while ((info = en.next_file(null))) {
+            const m = info.get_name().match(/^emoji-(.+)\.dict$/);
+            if (m)
+                codes.push(m[1]);
+        }
+    } catch (e) {
+        logError(e, 'emoji-everywhere: Sprachen');
+    }
+    return codes.sort((a, b) => languageName(a).localeCompare(languageName(b), 'de'));
+}
+
+function appInfo(id) {
+    try {
+        return GioUnix.DesktopAppInfo.new(id);
+    } catch {
+        return null;
+    }
+}
+
+function iconButton(iconName, tooltip, onClick) {
+    const b = new Gtk.Button({
+        icon_name: iconName, tooltip_text: tooltip,
+        valign: Gtk.Align.CENTER, css_classes: ['flat'],
+    });
+    b.connect('clicked', onClick);
+    return b;
+}
+
+/** Durchsuchbare Auswahlliste als Dialog. items: [{id, title, subtitle, gicon}] */
+function choose(parent, title, items, onPick) {
+    const dialog = new Adw.Dialog({title, content_width: 440, content_height: 600});
+    const view = new Adw.ToolbarView();
+    view.add_top_bar(new Adw.HeaderBar());
+
+    const search = new Gtk.SearchEntry({
+        placeholder_text: 'Suchen …',
+        margin_start: 12, margin_end: 12, margin_top: 6, margin_bottom: 6,
+    });
+    const list = new Gtk.ListBox({
+        css_classes: ['boxed-list'], selection_mode: Gtk.SelectionMode.NONE,
+        margin_start: 12, margin_end: 12, margin_bottom: 12, valign: Gtk.Align.START,
+    });
+    for (const it of items) {
+        const row = new Adw.ActionRow({
+            title: it.title, subtitle: it.subtitle ?? '', use_markup: false, activatable: true,
+        });
+        if (it.gicon)
+            row.add_prefix(new Gtk.Image({gicon: it.gicon, pixel_size: 32}));
+        row.connect('activated', () => {
+            onPick(it);
+            dialog.close();
+        });
+        list.append(row);
+    }
+    list.set_filter_func(row => {
+        const q = search.text.trim().toLowerCase();
+        return !q || `${row.title} ${row.subtitle}`.toLowerCase().includes(q);
+    });
+    search.connect('search-changed', () => list.invalidate_filter());
+    search.connect('activate', () => {  // Enter nimmt den ersten Treffer
+        for (let r = list.get_first_child(); r; r = r.get_next_sibling()) {
+            if (r.get_child_visible()) {
+                r.emit('activated');
+                return;
+            }
+        }
+    });
+
+    const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
+    box.append(search);
+    box.append(new Gtk.ScrolledWindow({vexpand: true, child: list}));
+    view.set_content(box);
+    dialog.set_child(view);
+    dialog.present(parent);
+    search.grab_focus();
+}
+
+/** Zeilen einer Gruppe bei jeder Einstellungsänderung neu aufbauen. */
+function dynamicRows(page, group, settings, key, build) {
+    let rows = [];
+    const refresh = () => {
+        rows.forEach(r => group.remove(r));
+        rows = build();
+        rows.forEach(r => group.add(r));
+    };
+    const id = settings.connect(`changed::${key}`, refresh);
+    page.connect('destroy', () => settings.disconnect(id));
+    refresh();
+    return refresh;
+}
+
+// ---------------------------------------------------------------- D-Bus / Gelerntes
+
+function callEngine(method, params = null) {
+    try {
+        return Gio.DBus.session.call_sync(DBUS_NAME, DBUS_PATH, DBUS_IFACE, method, params,
+            null, Gio.DBusCallFlags.NO_AUTO_START, 1000, null);
+    } catch {
+        return null;  // Engine läuft nicht
+    }
+}
+
+function readUsageFile() {
+    try {
+        const [, bytes] = GLib.file_get_contents(USAGE_FILE);
+        return JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+        return {};
+    }
+}
+
+function writeUsageFile(data) {
+    GLib.mkdir_with_parents(GLib.path_get_dirname(USAGE_FILE), 0o755);
+    GLib.file_set_contents(USAGE_FILE, JSON.stringify(data));
+}
+
+/** [[emoji, gewicht, name], ...] - live von der Engine, sonst aus der Datei. */
+function loadUsage() {
+    const res = callEngine('GetUsage');
+    if (res)
+        return {live: true, items: JSON.parse(res.deepUnpack()[0])};
+    const now = Date.now() / 1000;
+    const items = Object.entries(readUsageFile()).map(([e, v]) => {
+        const [score, ts] = Array.isArray(v) ? v : [v, now];
+        return [e, score * 0.5 ** (Math.max(0, now - ts) / (HALF_LIFE_DAYS * 86400)), ''];
+    }).filter(([, s]) => s >= 0.05).sort((a, b) => b[1] - a[1]);
+    return {live: false, items};
+}
+
+function setWeight(emoji, weight) {
+    if (callEngine('SetWeight', new GLib.Variant('(sd)', [emoji, weight])))
+        return;
+    const data = readUsageFile();
+    if (weight <= 0)
+        delete data[emoji];
+    else
+        data[emoji] = [weight, Date.now() / 1000];
+    writeUsageFile(data);
+}
+
+function resetUsage() {
+    if (!callEngine('ResetUsage'))
+        writeUsageFile({});
+}
+
+// ---------------------------------------------------------------- Seiten
+
+function generalPage(window, settings) {
+    const page = new Adw.PreferencesPage({title: 'Allgemein', icon_name: 'face-smile-symbolic'});
+
+    // Vorschläge
+    const g = new Adw.PreferencesGroup({
+        title: 'Vorschläge',
+        description: 'Tippe : und den Anfang eines Namens, z. B. :thu → 👍. ' +
+            '↑/↓ wählen, Enter oder Tab übernehmen, Esc bricht ab.',
+    });
+    const enabled = new Adw.SwitchRow({
+        title: 'Emoji-Vorschläge aktiv',
+        subtitle: 'Auch über die Schnelleinstellungen umschaltbar',
+    });
+    settings.bind('enabled', enabled, 'active', Gio.SettingsBindFlags.DEFAULT);
+    g.add(enabled);
+
+    const minChars = Adw.SpinRow.new_with_range(1, 5, 1);
+    minChars.title = 'Popup ab … Zeichen';
+    minChars.subtitle = 'Wie viele Zeichen nach dem Doppelpunkt nötig sind';
+    settings.bind('min-chars', minChars, 'value', Gio.SettingsBindFlags.DEFAULT);
+    g.add(minChars);
+
+    const fuzzy = new Adw.SwitchRow({
+        title: 'Tippfehler verzeihen',
+        subtitle: 'Ab 4 Zeichen darf ein Buchstabe falsch, zu viel, zu wenig oder vertauscht sein (:smiel → 😄)',
+    });
+    settings.bind('fuzzy', fuzzy, 'active', Gio.SettingsBindFlags.DEFAULT);
+    g.add(fuzzy);
+    page.add(g);
+
+    // Anzeige
+    const look = new Adw.PreferencesGroup({title: 'Anzeige'});
+    const names = new Adw.SwitchRow({
+        title: 'Namen anzeigen',
+        subtitle: 'An: Liste mit Namen untereinander · Aus: nur Emoji nebeneinander',
+    });
+    settings.bind('show-names', names, 'active', Gio.SettingsBindFlags.DEFAULT);
+    look.add(names);
+    page.add(look);
+
+    // Sprachen
+    const lg = new Adw.PreferencesGroup({
+        title: 'Sprachen',
+        description: 'Emoji-Namen und Schlagwörter in diesen Sprachen werden durchsucht. ' +
+            'Discord-Kurzcodes wie :joy: funktionieren immer.',
+    });
+    lg.set_header_suffix(iconButton('list-add-symbolic', 'Sprache hinzufügen', () => {
+        const current = new Set(settings.get_strv('languages'));
+        const items = availableLanguages().filter(c => !current.has(c))
+            .map(c => ({id: c, title: languageName(c), subtitle: c}));
+        choose(window, 'Sprache hinzufügen', items,
+            it => settings.set_strv('languages', [...settings.get_strv('languages'), it.id]));
+    }));
+    dynamicRows(page, lg, settings, 'languages', () => {
+        const langs = settings.get_strv('languages');
+        return langs.map(code => {
+            const row = new Adw.ActionRow({title: languageName(code), subtitle: code, use_markup: false});
+            const rm = iconButton('user-trash-symbolic', 'Entfernen', () =>
+                settings.set_strv('languages', settings.get_strv('languages').filter(c => c !== code)));
+            rm.sensitive = langs.length > 1;
+            row.add_suffix(rm);
+            return row;
+        });
+    });
+    page.add(lg);
+    return page;
+}
+
+function appsPage(window, settings) {
+    const page = new Adw.PreferencesPage({title: 'Apps', icon_name: 'view-app-grid-symbolic'});
+
+    const g = new Adw.PreferencesGroup({
+        title: 'Ausnahmen',
+        description: 'In diesen Apps bleibt Emoji Everywhere still. Die gerade aktive App ' +
+            'kannst du auch direkt in den Schnelleinstellungen (Emoji ▸) ausnehmen.',
+    });
+    g.set_header_suffix(iconButton('list-add-symbolic', 'App hinzufügen', () => {
+        const current = new Set(settings.get_strv('excluded-apps'));
+        const items = Gio.AppInfo.get_all()
+            .filter(a => a.should_show() && a.get_id() && !current.has(a.get_id()))
+            .map(a => ({id: a.get_id(), title: a.get_display_name(), subtitle: a.get_id(), gicon: a.get_icon()}))
+            .sort((a, b) => a.title.localeCompare(b.title, 'de'));
+        choose(window, 'App ausnehmen', items,
+            it => settings.set_strv('excluded-apps', [...settings.get_strv('excluded-apps'), it.id]));
+    }));
+    dynamicRows(page, g, settings, 'excluded-apps', () => {
+        const ids = settings.get_strv('excluded-apps');
+        if (!ids.length)
+            return [new Adw.ActionRow({title: 'Keine Ausnahmen', css_classes: ['dim-label']})];
+        return ids.map(id => {
+            const info = appInfo(id);
+            const row = new Adw.ActionRow({title: info?.get_display_name() ?? id, subtitle: id, use_markup: false});
+            row.add_prefix(new Gtk.Image({
+                gicon: info?.get_icon() ?? Gio.ThemedIcon.new('application-x-executable'),
+                pixel_size: 32,
+            }));
+            row.add_suffix(iconButton('user-trash-symbolic', 'Entfernen', () =>
+                settings.set_strv('excluded-apps', settings.get_strv('excluded-apps').filter(a => a !== id))));
+            return row;
+        });
+    });
+    page.add(g);
+
+    const help = new Adw.PreferencesGroup({title: 'Funktioniert in einer App gar nicht?'});
+    help.add(new Adw.ActionRow({
+        title: 'Wahrscheinlich läuft sie über X11 ohne IBus-Unterstützung',
+        subtitle: 'Typisch für Snaps/Flatpaks, die X11 erzwingen (z. B. VS Code als Snap). ' +
+            'Prüfen mit „xlsclients“ im Terminal. Abhilfe: Version aus dem Paket-Repo nutzen ' +
+            'oder die App nativ unter Wayland starten (--enable-wayland-ime).',
+        subtitle_lines: 0, use_markup: false,
+    }));
+    page.add(help);
+    return page;
+}
+
+function learnedPage(window) {
+    const page = new Adw.PreferencesPage({title: 'Gelernt', icon_name: 'starred-symbolic'});
+    const g = new Adw.PreferencesGroup({
+        title: 'Häufig benutzt',
+        description: 'Was du oft wählst, steht in den Vorschlägen weiter oben, auch vor ' +
+            'besser passenden Namen. Gewichte halbieren sich nach 14 Tagen ohne Benutzung. ' +
+            'Du kannst sie hier anpassen; 0 oder 🗑 entfernt ein Emoji.',
+    });
+    page.add(g);
+
+    let rows = [];
+    let updating = false;
+    const refresh = () => {
+        rows.forEach(r => g.remove(r));
+        rows = [];
+        const {live, items} = loadUsage();
+        if (!live) {
+            rows.push(new Adw.ActionRow({
+                title: 'Engine läuft gerade nicht',
+                subtitle: 'Angezeigt wird der zuletzt gespeicherte Stand.',
+                css_classes: ['dim-label'],
+            }));
+        }
+        if (!items.length)
+            rows.push(new Adw.ActionRow({title: 'Noch nichts gelernt', css_classes: ['dim-label']}));
+        for (const [emoji, weight, name] of items) {
+            const row = Adw.SpinRow.new_with_range(0, 99, 0.5);
+            row.use_markup = false;
+            row.title = name ? `:${name}:` : emoji;
+            row.digits = 1;
+            row.value = weight;
+            row.add_prefix(new Gtk.Label({label: emoji, css_classes: ['title-2'], width_chars: 2}));
+            row.connect('notify::value', () => {
+                if (!updating)
+                    setWeight(emoji, row.value);
+            });
+            row.add_suffix(iconButton('user-trash-symbolic', 'Vergessen', () => {
+                setWeight(emoji, 0);
+                refresh();
+            }));
+            rows.push(row);
+        }
+        updating = true;
+        rows.forEach(r => g.add(r));
+        updating = false;
+    };
+    g.set_header_suffix(iconButton('view-refresh-symbolic', 'Aktualisieren', refresh));
+
+    const danger = new Adw.PreferencesGroup();
+    const reset = new Adw.ButtonRow({title: 'Alles vergessen', css_classes: ['destructive-action']});
+    reset.connect('activated', () => {
+        const ask = new Adw.AlertDialog({
+            heading: 'Gelerntes zurücksetzen?',
+            body: 'Alle Gewichte werden gelöscht. Die Vorschläge sind danach wieder in der Standard-Reihenfolge.',
+        });
+        ask.add_response('cancel', 'Abbrechen');
+        ask.add_response('reset', 'Zurücksetzen');
+        ask.set_response_appearance('reset', Adw.ResponseAppearance.DESTRUCTIVE);
+        ask.connect('response', (_d, r) => {
+            if (r === 'reset') {
+                resetUsage();
+                refresh();
+            }
+        });
+        ask.present(window);
+    });
+    danger.add(reset);
+    page.add(danger);
+
+    // Beim Öffnen der Seite frisch laden (es wird ja nebenher weitergetippt)
+    page.connect('map', refresh);
+    refresh();
+    return page;
+}
+
+export function buildPreferences(window, settings) {
+    window.set_default_size(640, 760);
+    window.search_enabled = true;
+    window.add(generalPage(window, settings));
+    window.add(appsPage(window, settings));
+    window.add(learnedPage(window));
+}
