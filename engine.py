@@ -10,6 +10,7 @@ import faulthandler
 import json
 import logging
 import os
+import re
 import sys
 
 import gi
@@ -29,7 +30,8 @@ PAGE_SIZE = 9
 SCHEMA_ID = 'org.gnome.shell.extensions.emoji-everywhere'
 SCHEMA_DIR = os.path.join(HERE, 'extension', 'schemas')
 DEFAULTS = {'enabled': True, 'languages': ['en', 'de'], 'min-chars': 2, 'excluded-apps': [],
-            'fuzzy': True, 'show-names': True}
+            'fuzzy': True, 'show-names': True, 'emoticons': False, 'custom-codes': {}}
+CODE_RE = re.compile(r'^[\w+\-]+$')
 
 DBUS_NAME = 'io.github.EmojiEverywhere'
 DBUS_PATH = '/io/github/EmojiEverywhere'
@@ -49,6 +51,7 @@ DBUS_XML = '''
 DATA_DIR = os.path.join(os.environ.get('XDG_DATA_HOME', os.path.expanduser('~/.local/share')),
                         'emoji-everywhere')
 USAGE = os.path.join(DATA_DIR, 'usage.json')
+VARIANTS = os.path.join(DATA_DIR, 'variants.json')  # zuletzt gewählte Hautfarbe je Emoji
 LOG_FILE = os.path.join(emojidb.CACHE_DIR, 'engine.log')
 
 # Nur Start/Fehler, niemals getippte Zeichen
@@ -97,9 +100,12 @@ class Shared:
     def __init__(self):
         self.settings = open_settings()
         self.usage = Usage(read_json(USAGE, {}))
+        self.variant_pref = read_json(VARIANTS, {})
         self.focused_app = ''
         self.engines = []
         self.langs = None
+        self.custom = None
+        self.db = None
         self.index = None
         self._save_pending = False
         self._load()
@@ -117,11 +123,20 @@ class Shared:
         self.fuzzy = self._get('fuzzy')
         self.show_names = self._get('show-names')
         self.excluded = set(self._get('excluded-apps'))
+        self.emoticons = self._get('emoticons')
         langs = list(self._get('languages')) or ['en']
+        custom = {k.lower(): v for k, v in dict(self._get('custom-codes')).items()
+                  if CODE_RE.match(k) and v}
         if langs != self.langs:
             self.langs = langs
-            self.index = EmojiIndex(emojidb.load(langs))
+            self.db = emojidb.load(langs)
             log.info('Sprachen: %s', ', '.join(langs))
+            self.custom = None
+        if custom != self.custom:
+            self.custom = custom
+            # Eigene Kürzel vorne: gewinnen bei gleichem Treffer und bei ":kürzel:"
+            entries = [[text, [code], []] for code, text in sorted(custom.items())]
+            self.index = EmojiIndex(entries + self.db)
         for eng in self.engines:
             eng.apply_settings()
 
@@ -139,6 +154,7 @@ class Shared:
         self._save_pending = False
         try:
             write_json(USAGE, self.usage.to_json())
+            write_json(VARIANTS, self.variant_pref)
         except OSError as err:
             log.error('usage.json: %s', err)
         return False
@@ -202,7 +218,8 @@ class EmojiEngine(IBus.Engine):
         self.table = IBus.LookupTable.new(PAGE_SIZE, 0, True, False)
         for _ in range(PAGE_SIZE):  # keine "1." "2." ... davor
             self.table.append_label(IBus.Text.new_from_string(''))
-        self.composer = Composer(shared.index, self, shared.usage, shared.used)
+        self.composer = Composer(shared.index, self, shared.usage, shared.used,
+                                 variant_pref=shared.variant_pref)
         shared.engines.append(self)
         self.apply_settings()
 
@@ -212,6 +229,7 @@ class EmojiEngine(IBus.Engine):
         self.composer.min_query = s.min_chars
         self.composer.fuzzy = s.fuzzy
         self.composer.horizontal = not s.show_names
+        self.composer.emoticons = s.emoticons
         # Mit Namen: Liste untereinander (Discord). Nur Emoji: Leiste nebeneinander (WhatsApp).
         self.table.set_orientation(IBus.Orientation.VERTICAL if s.show_names
                                    else IBus.Orientation.HORIZONTAL)
@@ -226,7 +244,7 @@ class EmojiEngine(IBus.Engine):
     def delete_before(self, n):
         self.delete_surrounding_text(-n, n)
 
-    def show(self, preedit, cands, cursor):
+    def show(self, preedit, cands, cursor, hint=None):
         if preedit is not None:  # None: Wort steht schon im Text (wieder geöffnet)
             t = IBus.Text.new_from_string(preedit)
             t.append_attribute(IBus.AttrType.UNDERLINE, IBus.AttrUnderline.SINGLE, 0, len(preedit))
@@ -234,16 +252,30 @@ class EmojiEngine(IBus.Engine):
             self.update_preedit_text_with_mode(t, len(preedit), True, IBus.PreeditFocusMode.COMMIT)
         if not cands:
             self.hide_lookup_table()
+            self.hide_auxiliary_text()
             return
         self.table.clear()
         names = self.shared.show_names
+        in_variants = self.composer.variant_base is not None
+        variants = self.composer.index.variants
         for e, code in cands:
-            self.table.append_candidate(IBus.Text.new_from_string(f'{e}  {code}' if names else e))
+            if names:
+                more = '  ›' if not in_variants and e in variants else ''
+                label = f'{e}  {code}{more}'
+            else:
+                label = e
+            self.table.append_candidate(IBus.Text.new_from_string(label))
         self.table.set_cursor_pos(cursor)
         self.update_lookup_table(self.table, True)
+        # Hinweiszeile über der Liste ("→ Hautfarben" / "← zurück")
+        if hint:
+            self.update_auxiliary_text(IBus.Text.new_from_string(hint), True)
+        else:
+            self.hide_auxiliary_text()
 
     def hide(self):
         self.hide_lookup_table()
+        self.hide_auxiliary_text()
         self.update_preedit_text(IBus.Text.new_from_string(''), 0, False)
 
     # -- IBus-Callbacks ----------------------------------------------------

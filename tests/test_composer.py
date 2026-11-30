@@ -24,8 +24,8 @@ class FakeUI:
     def commit(self, t):
         self.out += t
 
-    def show(self, p, c, cur):
-        self.preedit, self.cands, self.cursor = p, c, cur
+    def show(self, p, c, cur, hint=None):
+        self.preedit, self.cands, self.cursor, self.hint = p, c, cur, hint
 
     def hide(self):
         self.preedit, self.cands = '', []
@@ -185,11 +185,12 @@ class FakeApp:
         self.cur += len(t)
 
     def delete_before(self, n):
+        assert n <= self.cur, 'würde mehr löschen als vor dem Cursor steht'
         self.text = self.text[:self.cur - n] + self.text[self.cur:]
         self.cur -= n
 
-    def show(self, p, c, cur):
-        self.preedit, self.cands, self.cursor = p, c, cur
+    def show(self, p, c, cur, hint=None):
+        self.preedit, self.cands, self.cursor, self.hint = p, c, cur, hint
 
     def hide(self):
         self.preedit, self.cands = None, []
@@ -329,6 +330,160 @@ class ReopenTest(unittest.TestCase):
         a.key('BackSpace')
         self.assertEqual(a.popup, [])
         self.assertEqual(a.text, ':jo')
+
+
+VAR_DATA = [['👍', ['thumbsup'], [], ['👍🏻', '👍🏼', '👍🏽', '👍🏾', '👍🏿']],
+            ['👎', ['thumbsdown'], [], ['👎🏻', '👎🏼', '👎🏽', '👎🏾', '👎🏿']],
+            ['⚡', ['zap'], []]]
+
+
+class VariantTest(unittest.TestCase):
+    def app(self, horizontal=False):
+        a = FakeApp(EmojiIndex(VAR_DATA))
+        a.c.horizontal = horizontal
+        a.c.fuzzy = False
+        return a
+
+    def test_default_is_neutral_with_hint(self):
+        a = self.app()
+        a.type(':thu')
+        self.assertEqual(a.popup[:2], ['👍', '👎'])
+        self.assertEqual(a.hint, '→ Hautfarben')
+
+    def test_right_opens_variants_enter_picks(self):
+        a = self.app()
+        a.type(':thu')
+        a.key('Right')
+        self.assertEqual(a.popup, ['👍', '👍🏻', '👍🏼', '👍🏽', '👍🏾', '👍🏿'])
+        self.assertEqual(a.hint, '← zurück')
+        self.assertEqual([c for _, c in a.cands][3], 'mittel')
+        a.key('Down'); a.key('Down'); a.key('Down')
+        a.key('Return')
+        self.assertEqual(a.text, '👍🏽')
+        self.assertIn('👍', a.c.usage.scores())          # gelernt wird das neutrale
+        self.assertNotIn('👍🏽', a.c.usage.scores())
+
+    def test_left_goes_back_keeps_selection(self):
+        a = self.app()
+        a.type(':thu')
+        a.key('Down')                                   # 👎 gewählt
+        a.key('Right')
+        self.assertEqual(a.popup[0], '👎')
+        a.key('Left')
+        self.assertEqual(a.popup[:2], ['👍', '👎'])
+        self.assertEqual(a.cursor, 1)
+        self.assertTrue(a.c.active)
+
+    def test_esc_in_variants_goes_back(self):
+        a = self.app()
+        a.type(':thu')
+        a.key('Right')
+        a.key('Escape')
+        self.assertEqual(a.popup[:2], ['👍', '👎'])
+        self.assertTrue(a.c.active)
+
+    def test_last_variant_preselected(self):
+        a = self.app()
+        a.type(':thu')
+        a.key('Right'); a.key('Up')                     # wrap ans Ende: 👍🏿
+        a.key('Return')
+        a.type(' :thu')
+        self.assertEqual(a.popup[0], '👍')              # Hauptliste bleibt neutral
+        a.key('Right')
+        self.assertEqual(a.popup[a.cursor], '👍🏿')
+
+    def test_right_without_variants_moves_cursor(self):
+        a = self.app()
+        a.type(':zap')
+        self.assertEqual(a.popup, ['⚡'])
+        self.assertIsNone(a.hint)
+        self.assertFalse(a.c.process(None, 'Right', False))
+        self.assertFalse(a.c.active)
+
+    def test_horizontal_up_down(self):
+        a = self.app(horizontal=True)
+        a.type(':thu')
+        self.assertEqual(a.hint, '↑ Hautfarben')
+        a.key('Up')
+        self.assertEqual(a.hint, '↓ zurück')
+        a.key('Right'); a.key('Right')                  # in der Leiste: ←/→ wählen
+        a.key('Return')
+        self.assertEqual(a.text, '👍🏼')
+
+    def test_typing_leaves_variants(self):
+        a = self.app()
+        a.type(':thu')
+        a.key('Right')
+        a.type('mbsd')
+        self.assertEqual(a.popup, ['👎'])
+
+    def test_variants_in_reopened_popup(self):
+        a = self.app()
+        a.type(':thu ')
+        a.key('BackSpace')
+        a.key('Right'); a.key('Down')
+        a.key('Return')
+        self.assertEqual(a.text, '👍🏻')
+
+
+class EmoticonTest(unittest.TestCase):
+    def app(self, surrounding=True):
+        a = FakeApp(EmojiIndex(REOPEN_DATA), surrounding=surrounding)
+        a.c.emoticons = True
+        return a
+
+    def test_off_by_default(self):
+        a = FakeApp(EmojiIndex(REOPEN_DATA))
+        a.type('cool :) ')
+        self.assertEqual(a.text, 'cool :) ')
+
+    def test_basic(self):
+        a = self.app()
+        a.type('cool :) und ;-) und <3 xD ')
+        self.assertEqual(a.text, 'cool 🙂 und 😉 und ❤️ 😆 ')
+
+    def test_letters_via_compose(self):
+        a = self.app()
+        a.type(':D :-P :o!')
+        self.assertEqual(a.text, '😄 😛 😮!')
+
+    def test_enter_converts_and_passes(self):
+        a = self.app()
+        a.type('ok :)')
+        self.assertFalse(a.c.process(None, 'Return', False))
+        self.assertEqual(a.text, 'ok 🙂')
+
+    def test_only_at_word_start(self):
+        a = self.app()
+        a.type('abc:) x<3 ')
+        self.assertEqual(a.text, 'abc:) x<3 ')
+
+    def test_not_after_escape(self):
+        a = self.app()
+        a.type(':D')
+        a.key('Escape')
+        self.assertEqual(a.text, ':D')
+
+    def test_no_conversion_without_surrounding(self):
+        a = self.app(surrounding=False)
+        a.type('hi ;) ')
+        self.assertEqual(a.text, 'hi ;) ')
+        a.type(':D ')                                   # läuft im Vorschautext: geht auch so
+        self.assertEqual(a.text, 'hi ;) 😄 ')
+
+    def test_names_still_work(self):
+        a = self.app()
+        a.type(':joy: :fi')
+        a.key('Return')
+        self.assertEqual(a.text, '😂 🔥')
+
+
+class CustomCodesTest(unittest.TestCase):
+    def test_custom_first_and_exact(self):
+        ix = EmojiIndex([['¯\\_(ツ)_/¯', ['shrug'], []], ['👌', ['ok'], []]] + REOPEN_DATA
+                        + [['🤷', ['shrug'], []]])
+        self.assertEqual(ix.search('shr')[0][0], '¯\\_(ツ)_/¯')
+        self.assertEqual(ix.exact('shrug'), '¯\\_(ツ)_/¯')
 
 
 class FuzzyTest(unittest.TestCase):

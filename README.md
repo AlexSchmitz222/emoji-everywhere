@@ -3,12 +3,12 @@
 `:name` tippen und am Cursor geht ein Popup mit passenden Emoji auf, wie in Discord oder WhatsApp.
 Das funktioniert in allen Apps, die IBus nutzen (GNOME unter Wayland).
 
-<!-- SCREENSHOTS-POPUP -->
 
 | Taste | Wirkung |
 |---|---|
 | `:` + 2 Zeichen | Vorschläge erscheinen |
-| ↑ / ↓ (in der waagerechten Leiste auch ← / →) | auswählen |
+| ↑ / ↓ (in der waagerechten Leiste ← / →) | auswählen |
+| → (in der waagerechten Leiste ↑) | Hautfarben des gewählten Emoji (markiert mit ›); ← bzw. ↓ oder Esc zurück |
 | Enter / Tab / Klick | übernehmen |
 | Esc | Popup schließen; es bleibt für dieses Wort zu, der Text bleibt stehen |
 | Leertaste, Satzzeichen | Wort beenden, der Text bleibt stehen |
@@ -20,6 +20,9 @@ Das funktioniert in Apps, die IBus den Text um den Cursor mitteilen. Das tun die
 - **Kein Ärger mit normalem Text:** Nach Buchstaben und Ziffern löst `:` nichts aus, also bleiben `12:30`, `http://` und `Hinweis:` unverändert.
 - **Lernt mit:** Was du oft benutzt, steht weiter oben, auch vor besser passenden Namen. Hast du einmal `:sweat_smile:` gewählt, steht 😅 bei `:swe` vor 😓. Gewichte halbieren sich nach 14 Tagen ohne Benutzung.
 - **Verzeiht Tippfehler:** Ab 4 Zeichen ist ein Fehler erlaubt (`:smiel` → 😄).
+- **Hautfarben auf Wunsch:** Vorgeschlagen wird immer das neutrale Emoji. Varianten öffnest du mit → bzw. ↑, und die zuletzt gewählte ist beim nächsten Mal vorausgewählt.
+- **Eigene Kürzel:** `:shrug` → `¯\_(ツ)_/¯`, `:mfg` → „Mit freundlichen Grüßen“. Die Kürzel legst du in den Einstellungen an.
+- **Emoticons (optional):** `:)` → 🙂, `;)` → 😉, `<3` → ❤️, ersetzt am Wortende.
 - **Mehrsprachig:** Neben den Discord-Kurzcodes werden CLDR-Namen und -Schlagwörter in beliebigen Sprachen durchsucht (`:feuer`, `:feu`, `:fire` → 🔥).
 
 ## Installation
@@ -36,7 +39,8 @@ Die Shell-Extension lädt GNOME unter Wayland erst nach dem nächsten Ab- und An
 
 - **Schnelleinstellungen:** ein Schalter „Emoji“. Im Menü kannst du die gerade aktive App mit einem Klick ausnehmen.
 - **Einstellungen** (`gnome-extensions prefs emoji-everywhere@alexschmitz222.github.io`):
-  - *Allgemein:* an/aus, Popup ab wie vielen Zeichen, Tippfehler-Toleranz, Namen anzeigen oder nur Emoji (waagerecht), Sprachen
+  - *Allgemein:* Engine-Status, an/aus, Popup ab wie vielen Zeichen, Tippfehler-Toleranz, Emoticons, Namen anzeigen oder nur Emoji (waagerecht), Sprachen
+  - *Kürzel:* eigene Kurzcodes und Textbausteine
   - *Apps:* Ausnahmen pro App
   - *Gelernt:* häufig benutzte Emoji ansehen, Gewichte ändern, einzelne vergessen oder alles zurücksetzen
 

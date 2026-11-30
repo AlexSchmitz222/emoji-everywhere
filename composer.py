@@ -62,13 +62,36 @@ def fuzzy_prefix(q, word):
     return any(_one_edit(q, word[:m]) for m in (n, n - 1, n + 1) if 0 < m <= len(word))
 
 
+# Emoticon -> Emoji (optional, Einstellung "emoticons"). Ersetzt wird erst am
+# Wortende (Leerzeichen, Satzzeichen, Enter) und nur am Wortanfang.
+EMOTICONS = {
+    ':)': '🙂', ':-)': '🙂', ':(': '🙁', ':-(': '🙁', ';)': '😉', ';-)': '😉',
+    ':D': '😄', ':-D': '😄', 'xD': '😆', 'XD': '😆',
+    ':P': '😛', ':-P': '😛', ':p': '😛', ':-p': '😛',
+    ':O': '😮', ':-O': '😮', ':o': '😮', ':-o': '😮',
+    ":'(": '😢', ':/': '😕', ':-/': '😕', ':|': '😐', ':-|': '😐',
+    ':*': '😘', ':-*': '😘', '<3': '❤️', '</3': '💔',
+}
+_EMOTICONS_LONGEST_FIRST = sorted(EMOTICONS, key=len, reverse=True)
+BOUNDARY_CHARS = ' .,!?'
+
+SKIN_TONE_NAMES = {'\U0001F3FB': 'hell', '\U0001F3FC': 'mittelhell', '\U0001F3FD': 'mittel',
+                   '\U0001F3FE': 'mitteldunkel', '\U0001F3FF': 'dunkel'}
+
+
+def tone_name(variant):
+    return next((n for t, n in SKIN_TONE_NAMES.items() if t in variant), 'neutral')
+
+
 class EmojiIndex:
     def __init__(self, entries):
-        # entries: [[emoji, [kurzcodes...], [schlagwörter...]], ...]
-        self.entries = entries
+        # entries: [[emoji, [kurzcodes], [schlagwörter], ([hautfarben-varianten])], ...]
+        # Eigene Kürzel kommen als normale Einträge ganz vorne dazu.
+        self.entries = [(ent[0], ent[1], ent[2]) for ent in entries]
+        self.variants = {ent[0]: ent[3] for ent in entries if len(ent) > 3 and ent[3]}
         self.by_code = {}
         self.name_of = {}
-        for e, codes, _ in entries:
+        for e, codes, _ in self.entries:
             self.name_of.setdefault(e, codes[0] if codes else '')
             for c in codes:
                 self.by_code.setdefault(c, e)
@@ -170,7 +193,7 @@ class Usage:
 
 
 class Composer:
-    """Zustandsautomat. ``ui`` muss commit(text), show(preedit, kandidaten, cursor),
+    """Zustandsautomat. ``ui`` muss commit(text), show(preedit, kandidaten, cursor, hinweis),
     hide() und delete_before(n) anbieten.
 
     Zwei Arten, wie das Popup offen sein kann:
@@ -179,24 +202,33 @@ class Composer:
         (per Backspace, Pfeiltasten, Klick). Beim Auswählen wird ":wort" im Text
         gelöscht und durch das Emoji ersetzt. Braucht den Text um den Cursor
         (on_surrounding), den nicht jede App liefert.
+    In beiden Fällen öffnet → (Liste) bzw. ↑ (Leiste) die Hautfarben-Varianten des
+    gewählten Emoji im selben Popup; ← bzw. ↓ oder Esc geht zurück.
     Esc schließt das Popup für das aktuelle Wort, bis der Cursor es verlässt.
     """
 
     ENTER_KEYS = ('Return', 'KP_Enter', 'Tab', 'ISO_Left_Tab')
 
-    def __init__(self, index, ui, usage=None, on_use=None, min_query=MIN_QUERY, fuzzy=True):
+    def __init__(self, index, ui, usage=None, on_use=None, min_query=MIN_QUERY, fuzzy=True,
+                 variant_pref=None):
         self.index = index
         self.ui = ui
         self.usage = usage if usage is not None else Usage()
         self.on_use = on_use
+        self.variant_pref = variant_pref if variant_pref is not None else {}
         self.min_query = min_query
         self.fuzzy = fuzzy
         self.horizontal = False  # waagerechte Leiste (nur Emoji, ohne Namen)
+        self.emoticons = False   # :) -> 🙂 usw. am Wortende
         self.prev = None         # Zeichen vor dem Cursor (None = unbekannt)
+        self.tail = None         # Text vor dem Cursor, soweit bekannt (None = unbekannt)
+        self.has_surrounding = False  # App meldet den Text um den Cursor
         self.active = False
         self.query = ''
         self.reopened = None     # Wort (ohne ":"), zu dem das Popup wieder offen ist
         self.dismissed = False   # Esc gedrückt: dieses Wort in Ruhe lassen
+        self.variant_base = None  # Emoji, dessen Hautfarben gerade gezeigt werden
+        self._saved = None       # (kandidaten, auswahl) der Hauptliste
         self.cands = []
         self.sel = 0
 
@@ -208,8 +240,11 @@ class Composer:
         self.query = ''
         self.reopened = None
         self.dismissed = False
+        self.variant_base = None
         self.cands = []
         self.prev = None
+        self.tail = None
+        self.has_surrounding = False
         self.ui.hide()
 
     def flush(self):
@@ -221,6 +256,9 @@ class Composer:
 
     def on_surrounding(self, before, after):
         """Text vor/nach dem Cursor hat sich geändert (None = unbekannt/Auswahl)."""
+        self.tail = before
+        if before is not None:
+            self.has_surrounding = True
         if self.active:  # Vorschautext steht nicht im Umfeld, hier nichts zu tun
             return
         if before is None:
@@ -237,7 +275,8 @@ class Composer:
         if self.dismissed or len(word) < self.min_query:
             self._close_reopened()
             return
-        self._show_reopened(word)
+        if word != self.reopened:
+            self._show_reopened(word)
 
     def process(self, ch, key, has_mod):
         """ch: getipptes Zeichen oder None, key: Keyval-Name, has_mod: Strg/Alt/Super.
@@ -247,12 +286,15 @@ class Composer:
         if self.reopened is not None:
             return self._process_reopened(ch, key, has_mod)
         if not self.active:
-            return self._idle(ch, has_mod)
+            return self._idle(ch, key, has_mod)
 
         if has_mod:
             self.flush()
-            self.prev = None
+            self.prev = self.tail = None
             return False
+        handled = self._popup_key(key)
+        if handled is not None:
+            return handled
         if ch and is_name_char(ch):
             self.query += ch
             self._update()
@@ -265,15 +307,11 @@ class Composer:
                 self.active = False
                 self.ui.hide()
             return True
-        step = self._nav_step(key) if self.cands else 0
-        if step:
-            self._move(step)
-            return True
         if key in self.ENTER_KEYS:
             if self.cands:
                 self.choose(self.sel)
                 return True
-            self.flush()
+            self._finish(self._emoticon_or_raw())
             return False
         if ch == ':':
             e = self.index.exact(self.query) if self.query else None
@@ -281,6 +319,8 @@ class Composer:
                 self._pick(e)
             else:  # z. B. "::" - Rohtext stehen lassen, neu anfangen
                 self.ui.commit(':' + self.query)
+                if self.tail is not None:
+                    self.tail += ':' + self.query
                 self.query = ''
                 self._update()
             return True
@@ -290,42 +330,85 @@ class Composer:
             self.dismissed = True  # bleibt zu, bis das Wort zu Ende ist
             return had_popup
         if ch:  # Leerzeichen, Satzzeichen ...
-            self._finish(':' + self.query + ch)
+            raw = self._emoticon_or_raw() if ch in BOUNDARY_CHARS else ':' + self.query
+            self._finish(raw + ch)
             return True
         # Pfeil links/rechts, Pos1, Entf ...
         self.flush()
-        self.prev = None
+        self.prev = self.tail = None
         return False
 
     def choose(self, i):
         if not 0 <= i < len(self.cands):
             return
+        e = self.cands[i][0]
+        base = self.variant_base or e
+        if self.variant_base is not None:
+            self.variant_pref[base] = e  # beim nächsten Mal vorausgewählt
         if self.reopened is not None:
-            self._replace(self.cands[i][0])
+            self._replace(e, base)
         else:
-            self._pick(self.cands[i][0])
+            self._pick(e, base)
+
+    # -- intern: Tasten im offenen Popup -----------------------------------
+
+    def _popup_key(self, key):
+        """Navigation und Varianten. True/False = erledigt, None = nicht zuständig."""
+        if not self.cands:
+            return None
+        step = self._nav_step(key)
+        if step:
+            self._move(step)
+            return True
+        open_keys, back_keys = ((('Up', 'KP_Up'), ('Down', 'KP_Down')) if self.horizontal
+                                else (('Right', 'KP_Right'), ('Left', 'KP_Left')))
+        if key in open_keys:
+            if self.variant_base is None and self.index.variants.get(self.cands[self.sel][0]):
+                self._open_variants()
+                return True
+            # ohne Varianten: Leiste schluckt ↑, Liste lässt → wie gewohnt den Cursor bewegen
+            return True if (self.horizontal or self.variant_base is not None) else None
+        if key in back_keys or (key == 'Escape' and self.variant_base is not None):
+            if self.variant_base is not None:
+                self._close_variants()
+                return True
+            return True if self.horizontal else None
+        return None
+
+    def _open_variants(self):
+        base = self.cands[self.sel][0]
+        self._saved = (self.cands, self.sel)
+        self.variant_base = base
+        self.cands = [(v, tone_name(v)) for v in [base] + self.index.variants[base]]
+        pref = self.variant_pref.get(base)
+        self.sel = next((k for k, (v, _) in enumerate(self.cands) if v == pref), 0)
+        self._render()
+
+    def _close_variants(self):
+        self.variant_base = None
+        self.cands, self.sel = self._saved
+        self._render()
 
     # -- intern: Popup zu einem schon geschriebenen Wort -------------------
 
     def _process_reopened(self, ch, key, has_mod):
         if has_mod:
             self._close_reopened()
-            self.prev = None
+            self.prev = self.tail = None
             return False
-        step = self._nav_step(key)
-        if step:
-            self._move(step)
-            return True
+        handled = self._popup_key(key)
+        if handled is not None:
+            return handled
         if key in self.ENTER_KEYS:
-            self._replace(self.cands[self.sel][0])
+            self.choose(self.sel)
             return True
         if ch == ':':
             e = self.index.exact(self.reopened)
             if e:
-                self._replace(e)
+                self._replace(e, e)
                 return True
             self._close_reopened()
-            self.prev = ch
+            self._pass(ch)
             return False
         if key == 'Escape':
             self._close_reopened()
@@ -335,7 +418,7 @@ class Composer:
         # Wort selbst mit, falls die App den neuen Text nicht (rechtzeitig) meldet.
         if ch and is_name_char(ch):
             self._show_reopened(self.reopened + ch)
-            self.prev = ch
+            self._pass(ch)
             return False
         if key == 'BackSpace':
             word = self.reopened[:-1]
@@ -343,46 +426,52 @@ class Composer:
                 self._show_reopened(word)
             else:
                 self._close_reopened()
-            self.prev = None
+            self._pass(None, backspace=True)
             return False
         self._close_reopened()
-        return self._idle(ch, has_mod)
+        return self._idle(ch, key, has_mod)
 
     def _show_reopened(self, word):
         cands = self.index.search(word, self.usage.scores(), fuzzy=self.fuzzy)
         if not cands:
             self._close_reopened()
             return
-        if word != self.reopened:
+        if word != self.reopened or self.variant_base is not None:
             self.sel = 0
+        self.variant_base = None
         self.reopened = word
         self.cands = cands
-        self.ui.show(None, self.cands, self.sel)
+        self._render()
 
     def _close_reopened(self):
         if self.reopened is not None:
             self.reopened = None
+            self.variant_base = None
             self.cands = []
             self.ui.hide()
 
-    def _replace(self, e):
+    def _replace(self, e, base):
         n = len(self.reopened) + 1  # inkl. ":"
         self.reopened = None
+        self.variant_base = None
         self.cands = []
         self.ui.hide()
-        self._record(e)
+        self._record(base)
         self.ui.delete_before(n)
         self.ui.commit(e)
+        if self.tail is not None:
+            self.tail = self.tail[:-n] + e if len(self.tail) >= n else None
         self.prev = e[-1]
 
     # -- intern ------------------------------------------------------------
 
     def _nav_step(self, key):
-        """Auswahl verschieben? ↑/↓ immer; ←/→ nur in der waagerechten Leiste
-        (in der senkrechten Liste bewegen sie wie gewohnt den Cursor)."""
-        if key in ('Up', 'KP_Up') or (self.horizontal and key in ('Left', 'KP_Left')):
+        """Auswahl verschieben: in der Liste ↑/↓, in der waagerechten Leiste ←/→."""
+        prev_keys, next_keys = ((('Left', 'KP_Left'), ('Right', 'KP_Right')) if self.horizontal
+                                else (('Up', 'KP_Up'), ('Down', 'KP_Down')))
+        if key in prev_keys:
             return -1
-        if key in ('Down', 'KP_Down') or (self.horizontal and key in ('Right', 'KP_Right')):
+        if key in next_keys:
             return 1
         return 0
 
@@ -390,9 +479,27 @@ class Composer:
         self.sel = (self.sel + step) % len(self.cands)
         self._render()
 
-    def _idle(self, ch, has_mod):
-        if has_mod:
+    def _hint(self):
+        if self.variant_base is not None:
+            return '↓ zurück' if self.horizontal else '← zurück'
+        if self.cands and self.index.variants.get(self.cands[self.sel][0]):
+            return '↑ Hautfarben' if self.horizontal else '→ Hautfarben'
+        return None
+
+    def _pass(self, ch, backspace=False):
+        """Taste geht an die App: unser Bild vom Text vor dem Cursor nachführen."""
+        if backspace:
             self.prev = None
+            if self.tail:
+                self.tail = self.tail[:-1]
+        else:
+            self.prev = ch
+            if self.tail is not None and ch:
+                self.tail += ch
+
+    def _idle(self, ch, key, has_mod):
+        if has_mod:
+            self.prev = self.tail = None
             return False
         if ch == ':' and not (self.prev and (self.prev.isalnum() or self.prev in ':/')):
             self.active = True
@@ -400,10 +507,43 @@ class Composer:
             self.query = ''
             self._update()
             return True
-        self.prev = ch  # None bei Pfeiltasten, Backspace usw.
+        if self.emoticons and (ch in BOUNDARY_CHARS if ch else key in self.ENTER_KEYS[:2]):
+            converted = self._convert_emoticon_before_cursor(ch)
+            if converted is not None:
+                return converted
+        if ch:
+            self._pass(ch)
+        elif key == 'BackSpace':
+            self._pass(None, backspace=True)
+        else:  # Pfeiltasten, Pos1 ...: Text vor dem Cursor unbekannt bis zur nächsten Meldung
+            self.prev = self.tail = None
         return False
 
+    def _convert_emoticon_before_cursor(self, ch):
+        """Steht direkt vor dem Cursor ein Emoticon (am Wortanfang)? Dann ersetzen.
+        Nur wenn die App den Text um den Cursor meldet - sonst wäre das Löschen
+        Glückssache. Rückgabe: True/False wie process(), None = nichts getan."""
+        if not self.has_surrounding or not self.tail:
+            return None
+        for emo in _EMOTICONS_LONGEST_FIRST:
+            if self.tail.endswith(emo):
+                pre = self.tail[:-len(emo)]
+                if pre and not pre[-1].isspace():
+                    return None
+                emoji = EMOTICONS[emo]
+                self.ui.delete_before(len(emo))
+                self.ui.commit(emoji + (ch or ''))
+                self.tail = pre + emoji + (ch or '')
+                self.prev = self.tail[-1]
+                return bool(ch)  # Leerzeichen/Satzzeichen geschluckt, Enter geht durch
+        return None
+
+    def _emoticon_or_raw(self):
+        raw = ':' + self.query
+        return EMOTICONS.get(raw, raw) if self.emoticons else raw
+
     def _update(self):
+        self.variant_base = None
         self.cands = (self.index.search(self.query, self.usage.scores(), fuzzy=self.fuzzy)
                       if len(self.query) >= self.min_query else [])
         self.sel = 0
@@ -411,21 +551,24 @@ class Composer:
 
     def _render(self):
         preedit = None if self.reopened is not None else ':' + self.query
-        self.ui.show(preedit, self.cands, self.sel)
+        self.ui.show(preedit, self.cands, self.sel, self._hint())
 
     def _finish(self, text):
         self.active = False
         self.query = ''
+        self.variant_base = None
         self.cands = []
         self.ui.hide()
         self.ui.commit(text)
+        if self.tail is not None:
+            self.tail += text
         self.prev = text[-1]
 
-    def _record(self, e):
-        self.usage.record(e)
+    def _record(self, key):
+        self.usage.record(key)
         if self.on_use:
             self.on_use()
 
-    def _pick(self, e):
-        self._record(e)
+    def _pick(self, e, base=None):
+        self._record(base or e)
         self._finish(e)

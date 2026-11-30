@@ -316,7 +316,8 @@ function generalPage(window, settings) {
     const g = new Adw.PreferencesGroup({
         title: 'Vorschläge',
         description: 'Tippe : und den Anfang eines Namens, z. B. :thu → 👍. ' +
-            '↑/↓ wählen, Enter oder Tab übernehmen, Esc bricht ab.',
+            '↑/↓ wählen, Enter oder Tab übernehmen, Esc schließt. ' +
+            'Emoji mit › haben Hautfarben: → öffnet sie (in der Leiste ohne Namen: ↑).',
     });
     const enabled = new Adw.SwitchRow({
         title: 'Emoji-Vorschläge aktiv',
@@ -337,6 +338,13 @@ function generalPage(window, settings) {
     });
     settings.bind('fuzzy', fuzzy, 'active', Gio.SettingsBindFlags.DEFAULT);
     g.add(fuzzy);
+
+    const emoticons = new Adw.SwitchRow({
+        title: 'Emoticons ersetzen',
+        subtitle: ':) → 🙂, ;) → 😉, :D → 😄, &lt;3 → ❤️ … am Wortende (Leerzeichen, Satzzeichen, Enter)',
+    });
+    settings.bind('emoticons', emoticons, 'active', Gio.SettingsBindFlags.DEFAULT);
+    g.add(emoticons);
     page.add(g);
 
     // Anzeige
@@ -374,6 +382,100 @@ function generalPage(window, settings) {
         });
     });
     page.add(lg);
+    return page;
+}
+
+const CODE_RE = /^[\p{L}\p{N}_+-]+$/u;  // wie in der Engine: Buchstaben, Ziffern, _ + -
+
+function getCodes(settings) {
+    return settings.get_value('custom-codes').deepUnpack();
+}
+
+function setCodes(settings, codes) {
+    settings.set_value('custom-codes', new GLib.Variant('a{ss}', codes));
+}
+
+/** Dialog zum Anlegen/Bearbeiten eines Kürzels. */
+function editCode(window, settings, oldCode = null) {
+    const codes = getCodes(settings);
+    const dialog = new Adw.AlertDialog({
+        heading: oldCode ? 'Kürzel bearbeiten' : 'Kürzel hinzufügen',
+        body: 'Tippe später :kürzel – im Popup erscheint dann dein Emoji oder Text. ' +
+            'Mit :kürzel: wird direkt ersetzt.',
+    });
+    const list = new Gtk.ListBox({css_classes: ['boxed-list'], selection_mode: Gtk.SelectionMode.NONE});
+    const code = new Adw.EntryRow({title: 'Kürzel (ohne Doppelpunkte)', text: oldCode ?? ''});
+    const text = new Adw.EntryRow({title: 'Emoji oder Text', text: oldCode ? codes[oldCode] : ''});
+    list.append(code);
+    list.append(text);
+    dialog.set_extra_child(list);
+    dialog.add_response('cancel', 'Abbrechen');
+    dialog.add_response('save', 'Speichern');
+    dialog.set_response_appearance('save', Adw.ResponseAppearance.SUGGESTED);
+    dialog.set_default_response('save');
+    dialog.set_close_response('cancel');
+
+    const validate = () => {
+        const c = code.text.trim().toLowerCase().replace(/^:+|:+$/g, '');
+        const ok = CODE_RE.test(c) && text.text.trim() !== '' &&
+            (c === oldCode || !(c in codes));
+        dialog.set_response_enabled('save', ok);
+        if (c && !CODE_RE.test(c))
+            code.add_css_class('error');
+        else
+            code.remove_css_class('error');
+        return c;
+    };
+    code.connect('changed', validate);
+    text.connect('changed', validate);
+    validate();
+
+    dialog.connect('response', (_d, r) => {
+        if (r !== 'save')
+            return;
+        const c = validate();
+        const next = getCodes(settings);
+        if (oldCode)
+            delete next[oldCode];
+        next[c] = text.text.trim();
+        setCodes(settings, next);
+    });
+    dialog.present(window);
+}
+
+function codesPage(window, settings) {
+    const page = new Adw.PreferencesPage({title: 'Kürzel', icon_name: 'document-edit-symbolic'});
+    const g = new Adw.PreferencesGroup({
+        title: 'Eigene Kürzel',
+        description: 'Eigene Kurzcodes für Emoji oder ganze Textbausteine, z. B. ' +
+            ':shrug → ¯\\_(ツ)_/¯ oder :mfg → „Mit freundlichen Grüßen“. ' +
+            'Sie stehen im Popup vor gleichnamigen Emoji.',
+    });
+    g.set_header_suffix(iconButton('list-add-symbolic', 'Kürzel hinzufügen',
+        () => editCode(window, settings)));
+    dynamicRows(page, g, settings, 'custom-codes', () => {
+        const codes = getCodes(settings);
+        const keys = Object.keys(codes).sort();
+        if (!keys.length) {
+            return [new Adw.ActionRow({
+                title: 'Noch keine eigenen Kürzel',
+                subtitle: 'Mit + oben rechts anlegen',
+                css_classes: ['dim-label'],
+            })];
+        }
+        return keys.map(c => {
+            const row = new Adw.ActionRow({title: `:${c}`, subtitle: codes[c], use_markup: false});
+            row.add_suffix(iconButton('document-edit-symbolic', 'Bearbeiten',
+                () => editCode(window, settings, c)));
+            row.add_suffix(iconButton('user-trash-symbolic', 'Entfernen', () => {
+                const next = getCodes(settings);
+                delete next[c];
+                setCodes(settings, next);
+            }));
+            return row;
+        });
+    });
+    page.add(g);
     return page;
 }
 
@@ -503,6 +605,7 @@ export function buildPreferences(window, settings) {
     window.set_default_size(640, 760);
     window.search_enabled = true;
     window.add(generalPage(window, settings));
+    window.add(codesPage(window, settings));
     window.add(appsPage(window, settings));
     window.add(learnedPage(window));
 }

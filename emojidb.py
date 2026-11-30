@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SHORTCODES = os.path.join(HERE, 'data', 'shortcodes.json')
 CACHE_DIR = os.path.join(os.environ.get('XDG_CACHE_HOME', os.path.expanduser('~/.cache')),
                          'emoji-everywhere')
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 
 SKIN_TONES = {chr(c) for c in range(0x1F3FB, 0x1F400)}
 WORD = re.compile(r'^[\w+\-]+$')
@@ -50,15 +50,33 @@ def _load_dict(lang):
     return IBus.EmojiData.load(path)
 
 
+def skin_variants(entries):
+    """{neutral (norm): [Varianten hell..dunkel]} - nur Varianten mit EINER Hautfarbe
+    (bei 🧑‍🤝‍🧑 & Co. also die 5 einheitlichen, nicht alle 25 Kombinationen)."""
+    out = {}
+    for e in entries:
+        tones = [ch for ch in e if ch in SKIN_TONES]
+        if not tones or len(set(tones)) != 1:
+            continue
+        base = norm(''.join(ch for ch in e if ch not in SKIN_TONES))
+        lst = out.setdefault(base, [])
+        if e not in lst:
+            lst.append(e)
+    for lst in out.values():
+        lst.sort(key=lambda v: next(ch for ch in v if ch in SKIN_TONES))
+    return out
+
+
 def build(langs):
-    """[[emoji, [kurzcodes], [schlagwörter]], ...] in CLDR-Reihenfolge.
-    Englisch ist immer die Basis (Reihenfolge + Kategorien)."""
+    """[[emoji, [kurzcodes], [schlagwörter], [hautfarben-varianten]], ...] in
+    CLDR-Reihenfolge. Englisch ist immer die Basis (Reihenfolge + Kategorien)."""
     with open(SHORTCODES, encoding='utf-8') as f:
         shortcodes = json.load(f)
 
     base = _load_dict('en')
     extra = [{norm(d.get_emoji()): d for d in _load_dict(l)} for l in langs if l != 'en']
     use_en = 'en' in langs
+    variants = skin_variants(d.get_emoji() for d in base)
 
     out, seen = [], set()
     for d in base:
@@ -85,7 +103,7 @@ def build(langs):
         codes = list(dict.fromkeys(c for c in codes if c))
         kw = (k.strip().lower().replace(' ', '_') for k in kw)
         kw = [k for k in dict.fromkeys(kw) if WORD.match(k) and k not in codes]
-        out.append([e, codes, kw])
+        out.append([e, codes, kw, variants.get(key, [])])
     return out
 
 

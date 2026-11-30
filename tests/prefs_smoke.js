@@ -3,6 +3,7 @@
 // Start: GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR=extension/schemas gjs -m tests/prefs_smoke.js
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import {buildPreferences} from '../extension/lib/prefsUi.js';
 
 Adw.init();
@@ -35,11 +36,16 @@ const all = [];
 const walkPages = w => { for (let c = w.get_first_child(); c; c = c.get_next_sibling()) { if (c instanceof Adw.PreferencesPage) all.push(c); else walkPages(c); } };
 walkPages(win);
 print('Seiten:', all.map(p => p.title).join(', '));
-print('Sprachen-Zeilen:', count(all[0], 2));
+// Allgemein: 0 Status, 1 Vorschläge, 2 Anzeige, 3 Sprachen
+print('Vorschläge-Zeilen:', count(all[0], 1));
+print('Sprachen-Zeilen:', count(all[0], 3));
 settings.set_strv('languages', ['en', 'de', 'fr']);
-print('nach +fr:', count(all[0], 2));
-print('Ausnahmen-Zeilen (leer):', count(all[1], 0));
+print('nach +fr:', count(all[0], 3));
+print('Kürzel-Zeilen (leer):', count(all[1], 0));
+settings.set_value('custom-codes', new GLib.Variant('a{ss}', {shrug: '¯\\_(ツ)_/¯', mfg: 'Mit freundlichen Grüßen'}));
+print('nach 2 Kürzeln:', count(all[1], 0));
+print('Ausnahmen-Zeilen (leer):', count(all[2], 0));
 settings.set_strv('excluded-apps', ['firefox_firefox.desktop', 'gibtsnicht.desktop']);
-print('nach 2 Ausnahmen:', count(all[1], 0));
-print('Gelernt-Zeilen:', count(all[2], 0));
+print('nach 2 Ausnahmen:', count(all[2], 0));
+print('Gelernt-Zeilen:', count(all[3], 0));
 print('OK');

@@ -25,6 +25,14 @@
       <default>true</default>
       <summary>Namen neben den Emoji anzeigen (sonst nur Emoji, waagerecht)</summary>
     </key>
+    <key name="emoticons" type="b">
+      <default>false</default>
+      <summary>Emoticons am Wortende ersetzen (:) → 🙂, &lt;3 → ❤️ …)</summary>
+    </key>
+    <key name="custom-codes" type="a{ss}">
+      <default>{}</default>
+      <summary>Eigene Kurzcodes: Kürzel (ohne Doppelpunkte) → Emoji oder Text</summary>
+    </key>
     <key name="excluded-apps" type="as">
       <default>[]</default>
       <summary>App-IDs (z. B. firefox_firefox.desktop), in denen die Engine still bleibt</summary>
