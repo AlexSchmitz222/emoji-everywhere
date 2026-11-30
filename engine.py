@@ -223,11 +223,15 @@ class EmojiEngine(IBus.Engine):
     def commit(self, text):
         self.commit_text(IBus.Text.new_from_string(text))
 
+    def delete_before(self, n):
+        self.delete_surrounding_text(-n, n)
+
     def show(self, preedit, cands, cursor):
-        t = IBus.Text.new_from_string(preedit)
-        t.append_attribute(IBus.AttrType.UNDERLINE, IBus.AttrUnderline.SINGLE, 0, len(preedit))
-        # COMMIT: verliert das Fenster den Fokus, bleibt der getippte Text stehen
-        self.update_preedit_text_with_mode(t, len(preedit), True, IBus.PreeditFocusMode.COMMIT)
+        if preedit is not None:  # None: Wort steht schon im Text (wieder geöffnet)
+            t = IBus.Text.new_from_string(preedit)
+            t.append_attribute(IBus.AttrType.UNDERLINE, IBus.AttrUnderline.SINGLE, 0, len(preedit))
+            # COMMIT: verliert das Fenster den Fokus, bleibt der getippte Text stehen
+            self.update_preedit_text_with_mode(t, len(preedit), True, IBus.PreeditFocusMode.COMMIT)
         if not cands:
             self.hide_lookup_table()
             return
@@ -249,8 +253,7 @@ class EmojiEngine(IBus.Engine):
             return False
         try:
             if not self.shared.is_active():  # abgeschaltet oder App ausgenommen
-                if self.composer.active:
-                    self.composer.flush()
+                self.composer.flush()
                 return False
             ch = IBus.keyval_to_unicode(keyval)
             ch = ch if ch and ch.isprintable() else None
@@ -275,6 +278,23 @@ class EmojiEngine(IBus.Engine):
 
     def do_cursor_down(self):
         self.composer.process(None, 'Down', False)
+
+    def do_set_surrounding_text(self, text, cursor_pos, anchor_pos):
+        IBus.Engine.do_set_surrounding_text(self, text, cursor_pos, anchor_pos)
+        try:
+            if not self.shared.is_active():
+                return
+            s = text.get_text() or ''
+            if cursor_pos != anchor_pos or cursor_pos > len(s):  # Auswahl / unplausibel
+                self.composer.on_surrounding(None, None)
+            else:
+                self.composer.on_surrounding(s[:cursor_pos], s[cursor_pos:])
+        except Exception:
+            log.exception('Fehler bei surrounding text')
+
+    def do_enable(self):
+        # Der App sagen, dass wir den Text um den Cursor brauchen (zum Wieder-Öffnen)
+        self.get_surrounding_text()
 
     def do_focus_in(self):
         self.composer.reset()

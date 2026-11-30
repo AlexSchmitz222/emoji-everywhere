@@ -8,6 +8,7 @@ Verhalten wie in Discord/WhatsApp:
   * ↑/↓ wählen, Enter/Tab übernehmen, Esc bricht ab (Text bleibt stehen)
   * ``:joy:`` mit schließendem Doppelpunkt wird direkt ersetzt
 """
+import re
 import time
 
 MIN_QUERY = 2
@@ -21,6 +22,10 @@ MODIFIER_KEYS = {
     'Meta_L', 'Meta_R', 'Super_L', 'Super_R', 'Hyper_L', 'Hyper_R',
     'ISO_Level3_Shift', 'ISO_Level5_Shift', 'Caps_Lock', 'Num_Lock',
 }
+
+
+# ":wort" direkt vor dem Cursor, am Wortanfang (nicht nach Buchstabe/Ziffer, ":", "/")
+WORD_AT_END = re.compile(r'(?:^|(?<=[^\w:/])):([\w+\-]+)$')
 
 
 def is_name_char(ch):
@@ -160,8 +165,19 @@ class Usage:
 
 
 class Composer:
-    """Zustandsautomat. ``ui`` muss commit(text), show(preedit, kandidaten, cursor)
-    und hide() anbieten."""
+    """Zustandsautomat. ``ui`` muss commit(text), show(preedit, kandidaten, cursor),
+    hide() und delete_before(n) anbieten.
+
+    Zwei Arten, wie das Popup offen sein kann:
+      * ``active``: gerade ":" getippt, das Wort ist noch Vorschautext (preedit)
+      * ``reopened``: der Cursor steht am Ende eines schon geschriebenen ":wort"
+        (per Backspace, Pfeiltasten, Klick). Beim Auswählen wird ":wort" im Text
+        gelöscht und durch das Emoji ersetzt. Braucht den Text um den Cursor
+        (on_surrounding), den nicht jede App liefert.
+    Esc schließt das Popup für das aktuelle Wort, bis der Cursor es verlässt.
+    """
+
+    ENTER_KEYS = ('Return', 'KP_Enter', 'Tab', 'ISO_Left_Tab')
 
     def __init__(self, index, ui, usage=None, on_use=None, min_query=MIN_QUERY, fuzzy=True):
         self.index = index
@@ -171,9 +187,11 @@ class Composer:
         self.min_query = min_query
         self.fuzzy = fuzzy
         self.horizontal = False  # waagerechte Leiste (nur Emoji, ohne Namen)
-        self.prev = None      # zuletzt getipptes Zeichen (None = unbekannt)
+        self.prev = None         # Zeichen vor dem Cursor (None = unbekannt)
         self.active = False
         self.query = ''
+        self.reopened = None     # Wort (ohne ":"), zu dem das Popup wieder offen ist
+        self.dismissed = False   # Esc gedrückt: dieses Wort in Ruhe lassen
         self.cands = []
         self.sel = 0
 
@@ -183,6 +201,8 @@ class Composer:
         """Fokuswechsel, Mausklick usw.: alles verwerfen, ohne zu committen."""
         self.active = False
         self.query = ''
+        self.reopened = None
+        self.dismissed = False
         self.cands = []
         self.prev = None
         self.ui.hide()
@@ -191,12 +211,36 @@ class Composer:
         """Getippten Rohtext stehen lassen und Modus beenden."""
         if self.active:
             self._finish(':' + self.query)
+        elif self.reopened is not None:
+            self._close_reopened()
+
+    def on_surrounding(self, before, after):
+        """Text vor/nach dem Cursor hat sich geändert (None = unbekannt/Auswahl)."""
+        if self.active:  # Vorschautext steht nicht im Umfeld, hier nichts zu tun
+            return
+        if before is None:
+            self._close_reopened()
+            return
+        self.prev = before[-1] if before else None
+        m = WORD_AT_END.search(before)
+        if not m or (after and is_name_char(after[0])):
+            # Cursor steht nicht am Ende eines :wort -> Wort verlassen
+            self.dismissed = False
+            self._close_reopened()
+            return
+        word = m.group(1)
+        if self.dismissed or len(word) < self.min_query:
+            self._close_reopened()
+            return
+        self._show_reopened(word)
 
     def process(self, ch, key, has_mod):
         """ch: getipptes Zeichen oder None, key: Keyval-Name, has_mod: Strg/Alt/Super.
         Gibt True zurück, wenn die Taste verschluckt wurde."""
         if key in MODIFIER_KEYS:
             return False
+        if self.reopened is not None:
+            return self._process_reopened(ch, key, has_mod)
         if not self.active:
             return self._idle(ch, has_mod)
 
@@ -218,10 +262,9 @@ class Composer:
             return True
         step = self._nav_step(key) if self.cands else 0
         if step:
-            self.sel = (self.sel + step) % len(self.cands)
-            self._render()
+            self._move(step)
             return True
-        if key in ('Return', 'KP_Enter', 'Tab', 'ISO_Left_Tab'):
+        if key in self.ENTER_KEYS:
             if self.cands:
                 self.choose(self.sel)
                 return True
@@ -239,6 +282,7 @@ class Composer:
         if key == 'Escape':
             had_popup = bool(self.cands)
             self.flush()
+            self.dismissed = True  # bleibt zu, bis das Wort zu Ende ist
             return had_popup
         if ch:  # Leerzeichen, Satzzeichen ...
             self._finish(':' + self.query + ch)
@@ -249,8 +293,82 @@ class Composer:
         return False
 
     def choose(self, i):
-        if 0 <= i < len(self.cands):
+        if not 0 <= i < len(self.cands):
+            return
+        if self.reopened is not None:
+            self._replace(self.cands[i][0])
+        else:
             self._pick(self.cands[i][0])
+
+    # -- intern: Popup zu einem schon geschriebenen Wort -------------------
+
+    def _process_reopened(self, ch, key, has_mod):
+        if has_mod:
+            self._close_reopened()
+            self.prev = None
+            return False
+        step = self._nav_step(key)
+        if step:
+            self._move(step)
+            return True
+        if key in self.ENTER_KEYS:
+            self._replace(self.cands[self.sel][0])
+            return True
+        if ch == ':':
+            e = self.index.exact(self.reopened)
+            if e:
+                self._replace(e)
+                return True
+            self._close_reopened()
+            self.prev = ch
+            return False
+        if key == 'Escape':
+            self._close_reopened()
+            self.dismissed = True
+            return True
+        # Weitertippen/Löschen im Wort: Taste geht an die App. Wir führen das
+        # Wort selbst mit, falls die App den neuen Text nicht (rechtzeitig) meldet.
+        if ch and is_name_char(ch):
+            self._show_reopened(self.reopened + ch)
+            self.prev = ch
+            return False
+        if key == 'BackSpace':
+            word = self.reopened[:-1]
+            if len(word) >= self.min_query:
+                self._show_reopened(word)
+            else:
+                self._close_reopened()
+            self.prev = None
+            return False
+        self._close_reopened()
+        return self._idle(ch, has_mod)
+
+    def _show_reopened(self, word):
+        cands = self.index.search(word, self.usage.scores(), fuzzy=self.fuzzy)
+        if not cands:
+            self._close_reopened()
+            return
+        if word != self.reopened:
+            self.sel = 0
+        self.reopened = word
+        self.cands = cands
+        self.ui.show(None, self.cands, self.sel)
+
+    def _close_reopened(self):
+        if self.reopened is not None:
+            self.reopened = None
+            self.cands = []
+            self.ui.hide()
+
+    def _replace(self, e):
+        n = len(self.reopened) + 1  # inkl. ":"
+        self.reopened = None
+        self.cands = []
+        self.ui.hide()
+        self._record(e)
+        self.ui.delete_before(n)
+        self.ui.commit(e)
+        self.prev = e[-1]
 
     # -- intern ------------------------------------------------------------
 
@@ -263,12 +381,17 @@ class Composer:
             return 1
         return 0
 
+    def _move(self, step):
+        self.sel = (self.sel + step) % len(self.cands)
+        self._render()
+
     def _idle(self, ch, has_mod):
         if has_mod:
             self.prev = None
             return False
         if ch == ':' and not (self.prev and (self.prev.isalnum() or self.prev in ':/')):
             self.active = True
+            self.dismissed = False
             self.query = ''
             self._update()
             return True
@@ -282,7 +405,8 @@ class Composer:
         self._render()
 
     def _render(self):
-        self.ui.show(':' + self.query, self.cands, self.sel)
+        preedit = None if self.reopened is not None else ':' + self.query
+        self.ui.show(preedit, self.cands, self.sel)
 
     def _finish(self, text):
         self.active = False
@@ -292,9 +416,11 @@ class Composer:
         self.ui.commit(text)
         self.prev = text[-1]
 
-    def _pick(self, e):
+    def _record(self, e):
         self.usage.record(e)
         if self.on_use:
             self.on_use()
-        self._finish(e)
 
+    def _pick(self, e):
+        self._record(e)
+        self._finish(e)

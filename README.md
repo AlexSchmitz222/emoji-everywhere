@@ -6,10 +6,14 @@ Das funktioniert in allen Apps, die IBus nutzen (GNOME unter Wayland).
 | Taste | Wirkung |
 |---|---|
 | `:` + 2 Zeichen | Vorschläge erscheinen |
-| ↑ / ↓ | auswählen |
+| ↑ / ↓ (in der waagerechten Leiste auch ← / →) | auswählen |
 | Enter / Tab / Klick | übernehmen |
-| Esc, Leertaste | abbrechen, der Text bleibt stehen |
+| Esc | Popup schließen; es bleibt für dieses Wort zu, der Text bleibt stehen |
+| Leertaste, Satzzeichen | Wort beenden, der Text bleibt stehen |
 | `:joy:` | wird direkt ersetzt |
+
+**Wieder öffnen:** Wie bei Discord geht das Popup wieder auf, sobald der Cursor am Ende eines `:wort` steht, egal ob per Backspace, Pfeiltasten oder Klick. Beim Auswählen wird `:wort` ersetzt.
+Das funktioniert in Apps, die IBus den Text um den Cursor mitteilen. Das tun die meisten GTK-, Qt- und Wayland-Apps.
 
 - **Kein Ärger mit normalem Text:** Nach Buchstaben und Ziffern löst `:` nichts aus, also bleiben `12:30`, `http://` und `Hinweis:` unverändert.
 - **Lernt mit:** Was du oft benutzt, steht weiter oben, auch vor besser passenden Namen. Hast du einmal `:sweat_smile:` gewählt, steht 😅 bei `:swe` vor 😓. Gewichte halbieren sich nach 14 Tagen ohne Benutzung.

@@ -162,6 +162,168 @@ class T(unittest.TestCase):
                 self.ui.out += ch
 
 
+class FakeApp:
+    """Simulierte App mit Textpuffer: nicht verschluckte Tasten wirken auf den
+    Text, danach wird der Text um den Cursor gemeldet (wie IBus surrounding)."""
+
+    def __init__(self, ix, surrounding=True):
+        self.text, self.cur = '', 0
+        self.preedit, self.cands, self.cursor = None, [], 0
+        self.surrounding = surrounding
+        self.c = Composer(ix, self)
+
+    # UI-Schnittstelle
+    def commit(self, t):
+        self.text = self.text[:self.cur] + t + self.text[self.cur:]
+        self.cur += len(t)
+
+    def delete_before(self, n):
+        self.text = self.text[:self.cur - n] + self.text[self.cur:]
+        self.cur -= n
+
+    def show(self, p, c, cur):
+        self.preedit, self.cands, self.cursor = p, c, cur
+
+    def hide(self):
+        self.preedit, self.cands = None, []
+
+    # Tippen
+    def _report(self):
+        if self.surrounding:
+            self.c.on_surrounding(self.text[:self.cur], self.text[self.cur:])
+
+    def key(self, name, ch=None):
+        if not self.c.process(ch, name, False):
+            if ch:
+                self.commit(ch)
+            elif name == 'BackSpace' and self.cur:
+                self.delete_before(1)
+            elif name == 'Left':
+                self.cur = max(0, self.cur - 1)
+            elif name == 'Right':
+                self.cur = min(len(self.text), self.cur + 1)
+            elif name == 'End':
+                self.cur = len(self.text)
+        self._report()
+
+    def type(self, s):
+        for ch in s:
+            self.key(ch, ch)
+
+    def click(self, pos):
+        self.c.reset()
+        self.cur = pos
+        self._report()
+
+    @property
+    def popup(self):
+        return [e for e, _ in self.cands]
+
+
+REOPEN_DATA = [['😂', ['joy'], []], ['😓', ['sweat'], []], ['😅', ['sweat_smile'], []],
+               ['🔥', ['fire'], []]]
+
+
+class ReopenTest(unittest.TestCase):
+    def app(self, **kw):
+        return FakeApp(EmojiIndex(REOPEN_DATA), **kw)
+
+    def test_backspace_into_word_reopens_and_replaces(self):
+        a = self.app()
+        a.type('hi :jo ')
+        self.assertEqual((a.text, a.popup), ('hi :jo ', []))
+        a.key('BackSpace')
+        self.assertEqual(a.popup, ['😂'])
+        self.assertIsNone(a.preedit)          # Text steht schon da, kein Vorschautext
+        a.key('Return')
+        self.assertEqual(a.text, 'hi 😂')
+        self.assertEqual(a.popup, [])
+
+    def test_click_at_end_of_word_reopens(self):
+        a = self.app()
+        a.type(':fi x')
+        a.click(3)                           # hinter ":fi"
+        self.assertEqual(a.popup, ['🔥'])
+        a.key('Tab')
+        self.assertEqual(a.text, '🔥 x')
+
+    def test_cursor_inside_word_does_not_reopen(self):
+        a = self.app()
+        a.type(':joy ')
+        a.key('Left')
+        a.key('Left')                        # ":jo|y"
+        self.assertEqual(a.popup, [])
+
+    def test_typing_on_in_reopened_word(self):
+        a = self.app()
+        a.type(':swe ')
+        a.key('BackSpace')
+        self.assertEqual(a.popup, ['😓', '😅'])
+        a.type('at_')                        # Text geht an die App, Liste läuft mit
+        self.assertEqual(a.popup[0], '😅')   # (😓 nur noch als Tippfehler-Treffer dahinter)
+        a.key('Return')
+        self.assertEqual(a.text, '😅')
+
+    def test_reopened_closing_colon(self):
+        a = self.app()
+        a.type(':joy ')
+        a.key('BackSpace')
+        a.type(':')
+        self.assertEqual(a.text, '😂')
+
+    def test_esc_keeps_closed_until_word_ends(self):
+        a = self.app()
+        a.type(':jo')
+        a.key('Escape')
+        self.assertEqual((a.text, a.popup), (':jo', []))
+        a.type('y')                          # selbes Wort -> bleibt zu
+        self.assertEqual((a.text, a.popup), (':joy', []))
+        a.key('BackSpace')
+        self.assertEqual(a.popup, [])
+        a.type(' ')                          # Wort verlassen
+        a.key('BackSpace')                   # wieder rein -> darf wieder aufgehen
+        self.assertEqual(a.popup, ['😂'])
+
+    def test_esc_in_reopened_popup(self):
+        a = self.app()
+        a.type(':jo ')
+        a.key('BackSpace')
+        a.key('Escape')
+        self.assertEqual(a.popup, [])
+        a.type('y')
+        self.assertEqual(a.popup, [])
+
+    def test_horizontal_arrows_in_reopened_popup(self):
+        a = self.app()
+        a.c.horizontal = True
+        a.type(':swe ')
+        a.key('BackSpace')
+        a.key('Right')
+        self.assertEqual(a.cursor, 1)
+        self.assertEqual(a.text, ':swe')     # Cursor in der App nicht bewegt
+        a.key('Return')
+        self.assertEqual(a.text, '😅')
+
+    def test_no_reopen_after_word_or_url(self):
+        a = self.app()
+        a.type('Hinweis:jo http://fire ')
+        a.key('BackSpace')
+        self.assertEqual(a.popup, [])
+
+    def test_normal_typing_unaffected(self):
+        a = self.app()
+        a.type('hallo :fire: und :jo')
+        a.key('Return')
+        self.assertEqual(a.text, 'hallo 🔥 und 😂')
+
+    def test_without_surrounding_text_no_reopen(self):
+        a = self.app(surrounding=False)
+        a.type(':jo ')
+        a.key('BackSpace')
+        self.assertEqual(a.popup, [])
+        self.assertEqual(a.text, ':jo')
+
+
 class FuzzyTest(unittest.TestCase):
     def test_one_edit(self):
         from composer import fuzzy_prefix
