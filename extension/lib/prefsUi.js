@@ -358,7 +358,7 @@ function generalPage(window, settings) {
 
     const hint = new Adw.SwitchRow({
         title: 'Hinweiszeile anzeigen',
-        subtitle: '„← zurück“ oben im Popup, solange die Hautfarben eines Emoji offen sind. Emoji mit Hautfarben sind in der Liste mit › markiert.',
+        subtitle: '„← zurück“ oben im Popup, solange die Hautfarben eines Emoji offen sind. Emoji mit Hautfarben sind in der Liste mit ❯ markiert.',
     });
     settings.bind('show-hint', hint, 'active', Gio.SettingsBindFlags.DEFAULT);
     look.add(hint);

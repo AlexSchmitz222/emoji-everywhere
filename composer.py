@@ -493,7 +493,7 @@ class Composer:
     def _hint(self):
         """Hinweiszeile nur in der Varianten-Ansicht ("← zurück")."""
         if not self.show_hint or self.variant_base is None:
-            return None  # in der Hauptliste markiert › die Emoji mit Hautfarben
+            return None  # in der Hauptliste markiert ❯ die Emoji mit Hautfarben
         return '↓ zurück' if self.horizontal else '← zurück'
 
     def _pass(self, ch, backspace=False):
