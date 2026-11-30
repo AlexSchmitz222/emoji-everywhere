@@ -221,6 +221,7 @@ class Composer:
         self.horizontal = False  # waagerechte Leiste (nur Emoji, ohne Namen)
         self.emoticons = False   # :) -> 🙂 usw. am Wortende
         self.learn = True        # False in privaten Feldern (Inkognito): nichts merken
+        self.show_hint = True    # Hinweiszeile "→ Hautfarben" im Popup
         self.prev = None         # Zeichen vor dem Cursor (None = unbekannt)
         self.tail = None         # Text vor dem Cursor, soweit bekannt (None = unbekannt)
         self.has_surrounding = False  # App meldet den Text um den Cursor
@@ -367,8 +368,8 @@ class Composer:
             if self.variant_base is None and self.index.variants.get(self.cands[self.sel][0]):
                 self._open_variants()
                 return True
-            # ohne Varianten: Leiste schluckt ↑, Liste lässt → wie gewohnt den Cursor bewegen
-            return True if (self.horizontal or self.variant_base is not None) else None
+            # ohne Varianten: nichts tun (nicht versehentlich das Popup schließen)
+            return True
         if key in back_keys or (key == 'Escape' and self.variant_base is not None):
             if self.variant_base is not None:
                 self._close_variants()
@@ -481,11 +482,12 @@ class Composer:
         self._render()
 
     def _hint(self):
+        """Hinweiszeile: fester Text je Ansicht, damit das Popup nicht springt."""
+        if not self.show_hint or not self.cands:
+            return None
         if self.variant_base is not None:
             return '↓ zurück' if self.horizontal else '← zurück'
-        if self.cands and self.index.variants.get(self.cands[self.sel][0]):
-            return '↑ Hautfarben' if self.horizontal else '→ Hautfarben'
-        return None
+        return '↑ Hautfarben' if self.horizontal else '→ Hautfarben'
 
     def _pass(self, ch, backspace=False):
         """Taste geht an die App: unser Bild vom Text vor dem Cursor nachführen."""

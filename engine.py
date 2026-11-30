@@ -30,7 +30,8 @@ PAGE_SIZE = 9
 SCHEMA_ID = 'org.gnome.shell.extensions.emoji-everywhere'
 SCHEMA_DIR = os.path.join(HERE, 'extension', 'schemas')
 DEFAULTS = {'enabled': True, 'languages': ['en', 'de'], 'min-chars': 2, 'excluded-apps': [],
-            'fuzzy': True, 'show-names': True, 'emoticons': False, 'custom-codes': {}}
+            'fuzzy': True, 'show-names': True, 'emoticons': False, 'custom-codes': {},
+            'show-hint': True}
 # Felder, in denen die Engine komplett schweigt
 OFF_PURPOSES = {IBus.InputPurpose.PASSWORD, IBus.InputPurpose.PIN, IBus.InputPurpose.DIGITS,
                 IBus.InputPurpose.NUMBER, IBus.InputPurpose.PHONE}
@@ -128,6 +129,7 @@ class Shared:
         self.show_names = self._get('show-names')
         self.excluded = set(self._get('excluded-apps'))
         self.emoticons = self._get('emoticons')
+        self.show_hint = self._get('show-hint')
         langs = list(self._get('languages')) or ['en']
         custom = {k.lower(): v for k, v in dict(self._get('custom-codes')).items()
                   if CODE_RE.match(k) and v}
@@ -234,6 +236,7 @@ class EmojiEngine(IBus.Engine):
         self.composer.fuzzy = s.fuzzy
         self.composer.horizontal = not s.show_names
         self.composer.emoticons = s.emoticons
+        self.composer.show_hint = s.show_hint
         # Mit Namen: Liste untereinander (Discord). Nur Emoji: Leiste nebeneinander (WhatsApp).
         self.table.set_orientation(IBus.Orientation.VERTICAL if s.show_names
                                    else IBus.Orientation.HORIZONTAL)

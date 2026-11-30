@@ -317,7 +317,7 @@ function generalPage(window, settings) {
         title: 'Vorschläge',
         description: 'Tippe : und den Anfang eines Namens, z. B. :thu → 👍. ' +
             '↑/↓ wählen, Enter oder Tab übernehmen, Esc schließt. ' +
-            'Emoji mit › haben Hautfarben: → öffnet sie (in der Leiste ohne Namen: ↑).',
+            'Hautfarben: → öffnet sie (in der Leiste ohne Namen: ↑), ← bzw. ↓ geht zurück.',
     });
     const enabled = new Adw.SwitchRow({
         title: 'Emoji-Vorschläge aktiv',
@@ -355,6 +355,13 @@ function generalPage(window, settings) {
     });
     settings.bind('show-names', names, 'active', Gio.SettingsBindFlags.DEFAULT);
     look.add(names);
+
+    const hint = new Adw.SwitchRow({
+        title: 'Hinweiszeile anzeigen',
+        subtitle: '„→ Hautfarben“ bzw. „← zurück“ oben im Popup. Emoji mit Hautfarben sind zusätzlich mit › markiert.',
+    });
+    settings.bind('show-hint', hint, 'active', Gio.SettingsBindFlags.DEFAULT);
+    look.add(hint);
     page.add(look);
 
     // Sprachen

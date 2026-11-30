@@ -25,6 +25,10 @@
       <default>true</default>
       <summary>Namen neben den Emoji anzeigen (sonst nur Emoji, waagerecht)</summary>
     </key>
+    <key name="show-hint" type="b">
+      <default>true</default>
+      <summary>Hinweiszeile im Popup (→ Hautfarben / ← zurück)</summary>
+    </key>
     <key name="emoticons" type="b">
       <default>false</default>
       <summary>Emoticons am Wortende ersetzen (:) → 🙂, &lt;3 → ❤️ …)</summary>

@@ -392,13 +392,26 @@ class VariantTest(unittest.TestCase):
         a.key('Right')
         self.assertEqual(a.popup[a.cursor], '👍🏿')
 
-    def test_right_without_variants_moves_cursor(self):
+    def test_right_without_variants_does_nothing(self):
         a = self.app()
         a.type(':zap')
         self.assertEqual(a.popup, ['⚡'])
+        self.assertEqual(a.hint, '→ Hautfarben')        # Zeile bleibt stehen (kein Springen)
+        self.assertTrue(a.c.process(None, 'Right', False))
+        self.assertTrue(a.c.active)
+        self.assertEqual(a.popup, ['⚡'])
+
+    def test_hint_constant_while_navigating(self):
+        a = self.app()
+        a.type(':thu')
+        hints = set()
+        for _ in range(3):
+            hints.add(a.hint)
+            a.key('Down')
+        self.assertEqual(hints, {'→ Hautfarben'})
+        a.c.show_hint = False
+        a.key('Down')
         self.assertIsNone(a.hint)
-        self.assertFalse(a.c.process(None, 'Right', False))
-        self.assertFalse(a.c.active)
 
     def test_horizontal_up_down(self):
         a = self.app(horizontal=True)
