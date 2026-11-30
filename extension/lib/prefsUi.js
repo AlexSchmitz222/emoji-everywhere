@@ -7,6 +7,7 @@ import Gio from 'gi://Gio';
 import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
+import IBus from 'gi://IBus';
 
 const DICT_DIR = '/usr/share/ibus/dicts';
 const DBUS_NAME = 'io.github.EmojiEverywhere';
@@ -195,22 +196,22 @@ function statusGroup(page, settings) {
     const row = new Adw.ActionRow({title: 'Engine', use_markup: false});
     const icon = new Gtk.Image({pixel_size: 24});
     row.add_prefix(icon);
-    const restart = new Gtk.Button({
-        label: 'IBus neu starten', valign: Gtk.Align.CENTER,
-        tooltip_text: 'Startet IBus und damit die Engine neu',
-    });
+    // Ein Knopf, zwei Aufgaben: Engine läuft nicht -> IBus neu starten;
+    // IBus nutzt eine andere Engine als GNOME anzeigt -> Engine wieder setzen
+    const restart = new Gtk.Button({valign: Gtk.Align.CENTER});
     restart.connect('clicked', () => {
+        const cmd = running ? 'ibus engine emoji-everywhere' : 'ibus restart';
         try {
-            GLib.spawn_command_line_async('ibus restart');
+            GLib.spawn_command_line_async(cmd);
             restart.sensitive = false;
-            row.subtitle = 'Wird neu gestartet …';
-            GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 4, () => {
+            row.subtitle = running ? 'Wird repariert …' : 'Wird neu gestartet …';
+            GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, running ? 1 : 4, () => {
                 restart.sensitive = true;
-                update();
+                refreshEngine();
                 return GLib.SOURCE_REMOVE;
             });
         } catch (e) {
-            row.subtitle = `Neustart fehlgeschlagen: ${e.message}`;
+            row.subtitle = `Fehlgeschlagen: ${e.message}`;
         }
     });
     row.add_suffix(restart);
@@ -218,6 +219,7 @@ function statusGroup(page, settings) {
 
     const sources = new Gio.Settings({schema_id: 'org.gnome.desktop.input-sources'});
     let running = false;
+    let ibusEngine = null;  // was IBus tatsächlich nutzt (null = unbekannt)
 
     const update = () => {
         // mru-sources[0] ist die gerade aktive Eingabequelle
@@ -234,6 +236,9 @@ function statusGroup(page, settings) {
         } else if (!active) {
             state = 'warning';
             text = 'Läuft, aber 🙂 ist nicht die aktive Eingabequelle. Umschalten mit Super+Leertaste.';
+        } else if (ibusEngine && ibusEngine !== 'emoji-everywhere') {
+            state = 'error';
+            text = `GNOME zeigt 🙂, IBus nutzt aber „${ibusEngine}“ – Vorschläge kommen so nicht an.`;
         } else if (!settings.get_boolean('enabled')) {
             state = 'warning';
             text = 'Läuft, Vorschläge sind aber ausgeschaltet.';
@@ -247,8 +252,34 @@ function statusGroup(page, settings) {
             icon.remove_css_class(c);
         icon.add_css_class(state);
         row.subtitle = text;
-        restart.visible = !running && configured;
+        const mismatch = running && active && ibusEngine && ibusEngine !== 'emoji-everywhere';
+        restart.visible = (!running && configured) || mismatch;
+        restart.label = mismatch ? 'Reparieren' : 'IBus neu starten';
+        restart.tooltip_text = mismatch
+            ? 'Setzt Emoji Everywhere wieder als IBus-Engine'
+            : 'Startet IBus und damit die Engine neu';
     };
+
+    // Welche Engine nutzt IBus wirklich? (GNOME kann sich da irren, z. B. nach dem Anmelden)
+    const ibus = IBus.Bus.new_async_client();
+    ibus.set_watch_ibus_signal(true);
+    const refreshEngine = () => {
+        ibus.get_global_engine_async(-1, null, (bus, res) => {
+            try {
+                ibusEngine = bus.get_global_engine_async_finish(res)?.get_name() ?? null;
+            } catch {
+                ibusEngine = null;
+            }
+            update();
+        });
+    };
+    const ibusIds = [
+        ibus.connect('connected', refreshEngine),
+        ibus.connect('global-engine-changed', (_b, name) => {
+            ibusEngine = name;
+            update();
+        }),
+    ];
 
     const watchId = Gio.bus_watch_name(Gio.BusType.SESSION, DBUS_NAME, Gio.BusNameWatcherFlags.NONE,
         () => {
@@ -260,11 +291,17 @@ function statusGroup(page, settings) {
             update();
         });
     const ids = [
-        [sources, sources.connect('changed', update)],
+        [sources, sources.connect('changed', () => {
+            update();
+            refreshEngine();
+        })],
         [settings, settings.connect('changed::enabled', update)],
     ];
+    if (ibus.is_connected())
+        refreshEngine();
     page.connect('destroy', () => {
         Gio.bus_unwatch_name(watchId);
+        ibusIds.forEach(id => ibus.disconnect(id));
         ids.forEach(([obj, id]) => obj.disconnect(id));
     });
     update();

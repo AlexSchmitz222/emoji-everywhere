@@ -8,6 +8,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import IBus from 'gi://IBus';
 import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -116,6 +117,18 @@ export default class EmojiEverywhereExtension extends Extension {
                 if (wasRunning)
                     this._scheduleCheck(1);
             });
+        // Eigene IBus-Verbindung, um Engine-Wechsel mitzubekommen. GNOME fällt bei
+        // einer fehlgeschlagenen/abgebrochenen Aktivierung still auf xkb:us::eng
+        // zurück, zeigt aber weiter 🙂 an (passiert z. B. beim Anmelden).
+        this._ibus = IBus.Bus.new_async_client();
+        this._ibus.set_watch_ibus_signal(true);
+        this._ibusIds = [
+            this._ibus.connect('connected', () => this._scheduleCheck(2)),
+            this._ibus.connect('global-engine-changed', (_bus, name) => {
+                if (name !== ENGINE)
+                    this._scheduleCheck(2);
+            }),
+        ];
         this._onFocus();
         // Beim Anmelden kann die Engine schon weg sein, bevor wir zuschauen
         this._scheduleCheck(5);
@@ -124,6 +137,8 @@ export default class EmojiEverywhereExtension extends Extension {
     disable() {
         global.display.disconnect(this._focusId);
         Gio.bus_unwatch_name(this._watchId);
+        this._ibusIds.forEach(id => this._ibus.disconnect(id));
+        this._ibus = null;
         if (this._timeoutId)
             GLib.source_remove(this._timeoutId);
         this._timeoutId = 0;
@@ -156,23 +171,44 @@ export default class EmojiEverywhereExtension extends Extension {
         });
     }
 
-    /** Ist 🙂 die aktive Eingabequelle, die Engine aber nicht da: neu aktivieren.
-     *  GNOME selbst versucht das nach einem Fehlschlag nicht noch einmal. */
+    /** Ist 🙂 die aktive Eingabequelle, läuft aber die Engine nicht oder nutzt IBus
+     *  eine andere: 🙂 neu aktivieren. GNOME selbst versucht das nicht noch einmal. */
     _ensureEngine() {
-        if (this._engineRunning)
+        if (!this._isOurSourceActive() || !this._ibus)
             return;
+        this._ibus.get_global_engine_async(-1, null, (bus, res) => {
+            let name = null;
+            try {
+                name = bus.get_global_engine_async_finish(res)?.get_name() ?? null;
+            } catch {
+                // IBus (noch) nicht erreichbar
+            }
+            if (!this._ibus || !this._isOurSourceActive())
+                return;  // inzwischen deaktiviert oder Quelle gewechselt
+            if (this._engineRunning && name === ENGINE)
+                return;  // alles in Ordnung
+            this._reactivate(this._engineRunning
+                ? `IBus nutzt ${name ?? '?'} statt ${ENGINE}`
+                : 'Engine läuft nicht');
+        });
+    }
+
+    _isOurSourceActive() {
         const src = getInputSourceManager()?.currentSource;
-        if (src?.type !== 'ibus' || src.id !== ENGINE)
-            return;
+        return src?.type === 'ibus' && src.id === ENGINE;
+    }
+
+    _reactivate(reason) {
         const now = GLib.get_monotonic_time();
         this._restarts = this._restarts.filter(t => now - t < 60 * 1e6);
         if (this._restarts.length >= MAX_RESTARTS_PER_MIN) {
-            console.warn('emoji-everywhere: Engine stürzt wiederholt ab, gebe auf (siehe ~/.cache/emoji-everywhere/engine.log)');
+            console.warn(`emoji-everywhere: ${reason}, gebe nach ${MAX_RESTARTS_PER_MIN} Versuchen auf ` +
+                '(siehe ~/.cache/emoji-everywhere/engine.log)');
             return;
         }
         this._restarts.push(now);
-        console.log('emoji-everywhere: Engine läuft nicht, aktiviere Eingabequelle neu');
-        src.activate(false);
+        console.log(`emoji-everywhere: ${reason}, aktiviere Eingabequelle neu`);
+        getInputSourceManager().currentSource.activate(false);
     }
 
     _send(appId) {
