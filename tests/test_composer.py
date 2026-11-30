@@ -426,6 +426,18 @@ class VariantTest(unittest.TestCase):
         self.assertEqual(a.text, '👍🏻')
 
 
+class PrivateTest(unittest.TestCase):
+    def test_private_field_learns_nothing(self):
+        a = FakeApp(EmojiIndex(VAR_DATA))
+        a.c.learn = False
+        a.type(':thu')
+        a.key('Right'); a.key('Down')
+        a.key('Return')
+        self.assertEqual(a.text, '👍🏻')               # funktioniert ...
+        self.assertEqual(a.c.usage.scores(), {})        # ... merkt sich aber nichts
+        self.assertEqual(a.c.variant_pref, {})
+
+
 class EmoticonTest(unittest.TestCase):
     def app(self, surrounding=True):
         a = FakeApp(EmojiIndex(REOPEN_DATA), surrounding=surrounding)

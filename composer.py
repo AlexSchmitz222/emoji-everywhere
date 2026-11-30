@@ -220,6 +220,7 @@ class Composer:
         self.fuzzy = fuzzy
         self.horizontal = False  # waagerechte Leiste (nur Emoji, ohne Namen)
         self.emoticons = False   # :) -> 🙂 usw. am Wortende
+        self.learn = True        # False in privaten Feldern (Inkognito): nichts merken
         self.prev = None         # Zeichen vor dem Cursor (None = unbekannt)
         self.tail = None         # Text vor dem Cursor, soweit bekannt (None = unbekannt)
         self.has_surrounding = False  # App meldet den Text um den Cursor
@@ -343,7 +344,7 @@ class Composer:
             return
         e = self.cands[i][0]
         base = self.variant_base or e
-        if self.variant_base is not None:
+        if self.variant_base is not None and self.learn:
             self.variant_pref[base] = e  # beim nächsten Mal vorausgewählt
         if self.reopened is not None:
             self._replace(e, base)
@@ -565,6 +566,8 @@ class Composer:
         self.prev = text[-1]
 
     def _record(self, key):
+        if not self.learn:
+            return
         self.usage.record(key)
         if self.on_use:
             self.on_use()

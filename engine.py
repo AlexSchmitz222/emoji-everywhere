@@ -31,6 +31,10 @@ SCHEMA_ID = 'org.gnome.shell.extensions.emoji-everywhere'
 SCHEMA_DIR = os.path.join(HERE, 'extension', 'schemas')
 DEFAULTS = {'enabled': True, 'languages': ['en', 'de'], 'min-chars': 2, 'excluded-apps': [],
             'fuzzy': True, 'show-names': True, 'emoticons': False, 'custom-codes': {}}
+# Felder, in denen die Engine komplett schweigt
+OFF_PURPOSES = {IBus.InputPurpose.PASSWORD, IBus.InputPurpose.PIN, IBus.InputPurpose.DIGITS,
+                IBus.InputPurpose.NUMBER, IBus.InputPurpose.PHONE}
+OFF_HINTS = IBus.InputHints.HIDDEN_TEXT | IBus.InputHints.NO_EMOJI
 CODE_RE = re.compile(r'^[\w+\-]+$')
 
 DBUS_NAME = 'io.github.EmojiEverywhere'
@@ -280,10 +284,35 @@ class EmojiEngine(IBus.Engine):
 
     # -- IBus-Callbacks ----------------------------------------------------
 
+    # -- Feldart (Passwort & Co.) -------------------------------------------
+
+    def _field(self):
+        """'off' (Passwort, PIN, verdeckt, Zahlen, keine Emoji erwünscht),
+        'private' (Inkognito: funktioniert, lernt aber nichts) oder 'on'."""
+        purpose, hints = self.get_content_type()
+        if purpose in OFF_PURPOSES or hints & OFF_HINTS:
+            return 'off'
+        if hints & IBus.InputHints.PRIVATE:
+            return 'private'
+        return 'on'
+
+    def do_set_content_type(self, purpose, hints):
+        field = self._field()
+        if field == 'off':
+            self.composer.reset()  # nichts von vorher mitnehmen, nichts anzeigen
+        self.composer.learn = field == 'on'
+
     def do_process_key_event(self, keyval, keycode, state):
         if state & IBus.ModifierType.RELEASE_MASK:
             return False
         try:
+            # Passwortfelder & Co.: absolut nichts tun, jede Taste geht unverändert durch
+            field = self._field()
+            if field == 'off':
+                if self.composer.active or self.composer.reopened is not None:
+                    self.composer.reset()
+                return False
+            self.composer.learn = field == 'on'
             if not self.shared.is_active():  # abgeschaltet oder App ausgenommen
                 self.composer.flush()
                 return False
@@ -312,6 +341,10 @@ class EmojiEngine(IBus.Engine):
         self.composer.process(None, 'Down', False)
 
     def do_set_surrounding_text(self, text, cursor_pos, anchor_pos):
+        if self._field() == 'off':
+            # Passwort o. ä.: Text nicht einmal zwischenspeichern
+            self.composer.reset()
+            return
         IBus.Engine.do_set_surrounding_text(self, text, cursor_pos, anchor_pos)
         try:
             if not self.shared.is_active():
