@@ -271,7 +271,7 @@ class EmojiEngine(IBus.Engine):
         variants = self.composer.index.variants
         for e, code in cands:
             if names:
-                more = '  ❯' if not in_variants and e in variants else ''
+                more = '  ▸' if not in_variants and e in variants else ''
                 label = f'{e}  {code}{more}'
             else:
                 label = e

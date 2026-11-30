@@ -8,7 +8,7 @@ Das funktioniert in allen Apps, die IBus nutzen (GNOME unter Wayland).
 |---|---|
 | `:` + 2 Zeichen | Vorschläge erscheinen |
 | ↑ / ↓ (in der waagerechten Leiste ← / →) | auswählen |
-| → (in der waagerechten Leiste ↑) | Hautfarben des gewählten Emoji (markiert mit ❯); ← bzw. ↓ oder Esc zurück |
+| → (in der waagerechten Leiste ↑) | Hautfarben des gewählten Emoji (markiert mit ▸); ← bzw. ↓ oder Esc zurück |
 | Enter / Tab / Klick | übernehmen |
 | Esc | Popup schließen; es bleibt für dieses Wort zu, der Text bleibt stehen |
 | Leertaste, Satzzeichen | Wort beenden, der Text bleibt stehen |
