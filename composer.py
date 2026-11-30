@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Emoji-Suche und Tipp-Logik, unabhängig von IBus (damit testbar).
 
 Verhalten wie in Discord/WhatsApp:

@@ -68,4 +68,11 @@ python3 -m unittest discover -s tests
 GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR=extension/schemas gjs -m tests/prefs_smoke.js
 ```
 
-`data/shortcodes.json` neu erzeugen (braucht ibus-typing-booster): `python3 emojidb.py --shortcodes`
+`data/shortcodes.json` neu erzeugen: Emojibase-Dateien herunterladen (siehe `generate_shortcodes` in [emojidb.py](emojidb.py)), dann `python3 emojidb.py --shortcodes <ordner>` ausführen.
+
+## Lizenz
+
+GPL-2.0-or-later, siehe [LICENSE](LICENSE).
+
+Die Kurzcodes in `data/shortcodes.json` stammen aus [Emojibase](https://emojibase.dev) (Version 18, Sätze iamcal, github und emojibase), © Miles Johnson, MIT-Lizenz, siehe [data/LICENSE-emojibase](data/LICENSE-emojibase).
+Emoji-Namen und Schlagwörter lädt die Engine zur Laufzeit aus den Unicode-CLDR-Daten, die IBus auf dem System mitbringt.

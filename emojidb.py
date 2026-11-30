@@ -1,8 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Emoji-Datenbank: Discord-Kurzcodes + mehrsprachige CLDR-Namen aus IBus.
 
 * ``data/shortcodes.json`` liegt im Projekt (Discord/Slack-artige Codes wie
-  :joy:, :thumbsup:). Neu erzeugen mit ``python3 emojidb.py --shortcodes``
-  (braucht ibus-typing-booster nur dafür).
+  :joy:, :thumbsup:), erzeugt aus Emojibase (MIT). Neu erzeugen:
+  ``python3 emojidb.py --shortcodes <ordner>`` (siehe generate_shortcodes).
 * Namen und Schlagwörter jeder Sprache kommen zur Laufzeit aus
   ``/usr/share/ibus/dicts/emoji-<sprache>.dict`` und werden gecacht.
 """
@@ -13,12 +14,11 @@ import re
 import sys
 
 IBUS_DICTS = '/usr/share/ibus/dicts'
-JOYPIXELS = '/usr/share/ibus-typing-booster/data/emoji.json'
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHORTCODES = os.path.join(HERE, 'data', 'shortcodes.json')
 CACHE_DIR = os.path.join(os.environ.get('XDG_CACHE_HOME', os.path.expanduser('~/.cache')),
                          'emoji-everywhere')
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 SKIN_TONES = {chr(c) for c in range(0x1F3FB, 0x1F400)}
 WORD = re.compile(r'^[\w+\-]+$')
@@ -114,19 +114,34 @@ def load(langs):
     return data
 
 
-def generate_shortcodes():
-    with open(JOYPIXELS, encoding='utf-8') as f:
-        src = json.load(f)
+def generate_shortcodes(src_dir):
+    """Baut data/shortcodes.json aus Emojibase-Daten (MIT, siehe data/LICENSE-emojibase).
+
+    Erwartet in src_dir die Dateien aus emojibase-data@EMOJIBASE_VERSION:
+    en_compact.json, en_shortcodes_iamcal.json, en_shortcodes_github.json,
+    en_shortcodes_emojibase.json. Herunterladen z. B. mit:
+      for f in compact shortcodes/iamcal shortcodes/github shortcodes/emojibase; do
+        curl -sSfLo "en_${f//\\//_}.json" \\
+          https://cdn.jsdelivr.net/npm/emojibase-data@18.0.0/en/$f.json; done
+    """
+    def load(name):
+        with open(os.path.join(src_dir, name), encoding='utf-8') as f:
+            return json.load(f)
+
+    by_hex = {v['hexcode']: v['unicode'] for v in load('en_compact.json')}
     out = {}
-    for v in src.values():
-        cp = v['code_points']['fully_qualified']
-        e = ''.join(chr(int(x, 16)) for x in cp.split('-'))
-        codes = [c.strip(':').lower() for c in [v['shortname']] + v.get('shortname_alternates', []) if c]
-        if v.get('category') == 'flags':
-            # :de:, :fi: ... würden sonst bei jeder 2-Buchstaben-Suche ganz oben stehen
-            codes = [c for c in codes if len(c) > 2]
-        if codes:
-            out[norm(e)] = codes
+    # Reihenfolge = Priorität: Slack/Discord-Stil zuerst, dann GitHub, dann Emojibase
+    for preset in ('iamcal', 'github', 'emojibase'):
+        for hexcode, codes in load(f'en_shortcodes_{preset}.json').items():
+            e = by_hex.get(hexcode) or ''.join(chr(int(x, 16)) for x in hexcode.split('-'))
+            if isinstance(codes, str):
+                codes = [codes]
+            if all('\U0001F1E6' <= ch <= '\U0001F1FF' for ch in e):
+                # Flaggen: :de:, :fi: ... würden sonst jede 2-Buchstaben-Suche anführen
+                codes = [c for c in codes if len(c) > 2]
+            lst = out.setdefault(norm(e), [])
+            lst += [c.lower() for c in codes if c and c.lower() not in lst]
+    out = {k: v for k, v in out.items() if v}
     os.makedirs(os.path.dirname(SHORTCODES), exist_ok=True)
     with open(SHORTCODES, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, indent=0, sort_keys=True)
@@ -135,7 +150,10 @@ def generate_shortcodes():
 
 if __name__ == '__main__':
     if '--shortcodes' in sys.argv:
-        generate_shortcodes()
+        i = sys.argv.index('--shortcodes')
+        if i + 1 >= len(sys.argv):
+            sys.exit('Aufruf: emojidb.py --shortcodes <ordner-mit-emojibase-json>')
+        generate_shortcodes(sys.argv[i + 1])
     elif '--languages' in sys.argv:
         print(' '.join(available_languages()))
     else:

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Entfernt Emoji Everywhere wieder (Engine + Extension).
 # Einstellungen (dconf) und Gelerntes (~/.local/share/emoji-everywhere) bleiben.
 set -euo pipefail

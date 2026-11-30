@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """IBus-Engine: :name tippen -> Popup mit Emoji am Cursor.
 
 Einstellungen kommen aus GSettings (Schema liegt in extension/schemas und wird
@@ -308,7 +309,7 @@ def engine_desc(layout='de'):
         longname='Emoji Everywhere',
         description=':name tippen für Emoji',
         language='other',
-        license='MIT',
+        license='GPL-2.0-or-later',
         author='',
         icon='face-smile',
         layout=layout,
@@ -335,7 +336,7 @@ def main():
     else:  # manuell gestartet (Entwicklung/Test)
         layout = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--layout=')), 'de')
         comp = IBus.Component(name=BUS_NAME, description='Emoji Everywhere', version='0.1',
-                              license='MIT', author='', homepage='', textdomain='')
+                              license='GPL-2.0-or-later', author='', homepage='', textdomain='')
         comp.add_engine(engine_desc(layout))
         bus.register_component(comp)
     loop.run()

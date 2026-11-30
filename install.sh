@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Installiert Emoji Everywhere: IBus-Engine + GNOME-Shell-Extension.
 # Nur die IBus-Komponenten-Datei braucht root (und nur, wenn sie sich ändert).
 # Kann beliebig oft erneut ausgeführt werden, z. B. nach einem Update.
@@ -31,7 +32,7 @@ cat >"$TMP_XML" <<EOF
   <exec>/usr/bin/python3 $DIR/engine.py --ibus</exec>
   <version>0.1</version>
   <author>local</author>
-  <license>MIT</license>
+  <license>GPL-2.0-or-later</license>
   <homepage></homepage>
   <textdomain></textdomain>
   <engines>
@@ -40,7 +41,7 @@ cat >"$TMP_XML" <<EOF
       <longname>Emoji Everywhere</longname>
       <description>:name tippen für Emoji</description>
       <language>other</language>
-      <license>MIT</license>
+      <license>GPL-2.0-or-later</license>
       <author>local</author>
       <icon>face-smile</icon>
       <layout>$XKB_LAYOUT</layout>

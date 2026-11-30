@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Baut das Einstellungsfenster ohne es anzuzeigen und prüft die dynamischen Teile.
 // Start: GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR=extension/schemas gjs -m tests/prefs_smoke.js
 import Adw from 'gi://Adw';
