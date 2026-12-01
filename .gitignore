@@ -1,4 +1,7 @@
 __pycache__/
 *.pyc
-# wird von install.sh erzeugt
+# von build.sh erzeugt
+build/
 extension/schemas/gschemas.compiled
+# Release-ZIPs werden committet
+!releases/*.zip

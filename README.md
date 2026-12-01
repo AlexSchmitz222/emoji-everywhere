@@ -26,13 +26,37 @@ Das funktioniert in Apps, die IBus den Text um den Cursor mitteilen. Das tun die
 
 ## Installation
 
+Extension und IBus-Engine stecken zusammen in einer ZIP. Installiert wird nach
+`~/.local/share/gnome-shell/extensions/emoji-everywhere@alexschmitz222.github.io/`, die Engine liegt dort unter `engine/`.
+
+**Aus der Release-ZIP** (fertige Stände liegen in [releases/](releases/)):
+
 ```bash
-./install.sh     # braucht sudo nur beim ersten Mal (IBus-Komponente)
-./uninstall.sh
+gnome-extensions install --force releases/emoji-everywhere@alexschmitz222.github.io-v1.shell-extension.zip
+bash ~/.local/share/gnome-shell/extensions/emoji-everywhere@alexschmitz222.github.io/setup-engine.sh
+```
+
+`setup-engine.sh` meldet die Engine bei IBus an (braucht `sudo` für `/usr/share/ibus/component/`), schaltet die Extension ein und fügt die Eingabequelle 🙂 hinzu.
+Alternativ geht `./install.sh releases/<datei>.zip`, das erledigt beide Schritte.
+
+**Aus dem Repo** (aktuellen Stand packen und installieren):
+
+```bash
+./install.sh
+./uninstall.sh   # Einstellungen und Gelerntes bleiben erhalten
 ```
 
 Danach wählst du oben rechts die Eingabequelle 🙂 (oder wechselst mit Super+Leertaste).
-Die Shell-Extension lädt GNOME unter Wayland erst nach dem nächsten Ab- und Anmelden.
+Die Shell-Extension lädt GNOME unter Wayland erst nach dem nächsten Ab- und Anmelden. Falls sie danach nicht aktiv ist: `gnome-extensions enable emoji-everywhere@alexschmitz222.github.io`.
+
+**Bauen und Releases:**
+
+```bash
+./build.sh           # → build/<uuid>.shell-extension.zip
+./build.sh release   # → releases/<uuid>-v<version>.shell-extension.zip
+```
+
+Für ein neues Release zuerst `version` in `extension/metadata.json` hochzählen. Eine vorhandene Release-ZIP wird nie überschrieben.
 
 ## Shell-Extension und Einstellungen
 
@@ -66,6 +90,9 @@ extension/          GNOME-Shell-Extension (GNOME 50)
   lib/prefsUi.js      Einstellungsfenster (GTK/libadwaita), nutzt nur core + platform
   extension.js        GNOME-Frontend: Fokus-App → Engine, Schnelleinstellungen, Selbstreparatur
   schemas/            GSettings-Schema, auch von der Engine gelesen
+setup-engine.sh     meldet die mitgelieferte Engine bei IBus an (liegt in der ZIP)
+build.sh            packt Extension + Engine (gnome-extensions pack), Modus release
+install.sh          packt bzw. nimmt eine ZIP, installiert sie und ruft setup-engine.sh auf
 tests/
 ```
 
