@@ -85,8 +85,10 @@ SKIN_TONE_NAMES = {'\U0001F3FB': 'hell', '\U0001F3FC': 'mittelhell', '\U0001F3FD
 
 def _emoticon_start_ok(pre):
     """Emoticon nicht direkt nach Buchstabe/Ziffer (abc:) x<3 bleiben), aber nach
-    Leerzeichen, Satzzeichen oder einem Emoji (für <3<3<3)."""
-    return not pre or not pre[-1].isalnum()
+    Leerzeichen, Satzzeichen, einem Emoji oder einem anderen Emoticon - auch einem
+    per Backspace zurückverwandelten <3, das ja auf eine Ziffer endet."""
+    return (not pre or not pre[-1].isalnum()
+            or any(pre.endswith(emo) for emo in _EMOTICONS_LONGEST_FIRST))
 
 
 def _plain(e):

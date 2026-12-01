@@ -597,6 +597,16 @@ class EmoticonTest(unittest.TestCase):
         a.type('0 Leute')                               # wollte eigentlich "<30"
         self.assertEqual(a.text, 'ich <30 Leute')
 
+    def test_after_revert_next_heart_converts(self):
+        a = self.app()
+        a.type('<3')
+        a.key('BackSpace')
+        self.assertEqual(a.text, '<3')
+        a.type('<3')                                    # direkt dahinter
+        self.assertEqual(a.text, '<3❤️')
+        a.type(' <3')                                   # und mit Leerzeichen
+        self.assertEqual(a.text, '<3❤️ ❤️')
+
     def test_backspace_reverts_compose_smiley(self):
         a = self.app()
         a.type('na :)')
