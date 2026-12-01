@@ -17,6 +17,10 @@ ENGINE="$DIR/engine/engine.py"
 SCHEMA_DIR="$DIR/schemas"
 SOURCES="$(gsettings get org.gnome.desktop.input-sources sources)"
 
+as_root() {  # sudo im Terminal, sonst grafische Abfrage über pkexec
+  if [ -t 0 ] || sudo -n true 2>/dev/null; then sudo "$@"; else pkexec "$@"; fi
+}
+
 remove_from() {  # remove_from <schema> <key> <eintrag-als-python-literal>
   local cur new
   cur="$(gsettings get "$1" "$2")"
@@ -33,8 +37,8 @@ PY
 if [ "${1:-}" = "--remove" ]; then
   remove_from org.gnome.desktop.input-sources sources "('ibus', 'emoji-everywhere')"
   if [ -e "$XML" ]; then
-    echo "→ Entferne $XML (sudo)"
-    sudo rm -f "$XML"
+    echo "→ Entferne $XML (root)"
+    as_root rm -f "$XML"
     ibus write-cache || true
   fi
   ibus restart || true
@@ -87,8 +91,8 @@ EOF
 if cmp -s "$TMP_XML" "$XML"; then
   echo "→ IBus-Komponente unverändert (Layout: $XKB_LAYOUT${XKB_VARIANT:+ ($XKB_VARIANT)})"
 else
-  echo "→ Schreibe $XML (sudo, Layout: $XKB_LAYOUT${XKB_VARIANT:+ ($XKB_VARIANT)})"
-  sudo install -m 644 "$TMP_XML" "$XML"
+  echo "→ Schreibe $XML (root, Layout: $XKB_LAYOUT${XKB_VARIANT:+ ($XKB_VARIANT)})"
+  as_root install -m 644 "$TMP_XML" "$XML"
   ibus write-cache || true
 fi
 
