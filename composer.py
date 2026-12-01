@@ -85,10 +85,17 @@ SKIN_TONE_NAMES = {'\U0001F3FB': 'hell', '\U0001F3FC': 'mittelhell', '\U0001F3FD
 
 def _emoticon_start_ok(pre):
     """Emoticon nicht direkt nach Buchstabe/Ziffer (abc:) x<3 bleiben), aber nach
-    Leerzeichen, Satzzeichen, einem Emoji oder einem anderen Emoticon - auch einem
-    per Backspace zurückverwandelten <3, das ja auf eine Ziffer endet."""
-    return (not pre or not pre[-1].isalnum()
-            or any(pre.endswith(emo) for emo in _EMOTICONS_LONGEST_FIRST))
+    Leerzeichen, Satzzeichen, einem Emoji oder einem anderen Emoticon, das selbst
+    gültig steht - z. B. ein per Backspace zurückverwandeltes <3 (endet auf eine
+    Ziffer). x<3<3 und 0xD<3 bleiben dagegen roh: dort steht das vordere
+    "Emoticon" selbst nach einem Buchstaben bzw. ist Teil eines Wortes.
+    Schleife statt Rekursion, damit lange <3<3<3…-Ketten kein Limit sprengen."""
+    while pre and pre[-1].isalnum():
+        emo = next((e for e in _EMOTICONS_LONGEST_FIRST if pre.endswith(e)), None)
+        if emo is None:
+            return False
+        pre = pre[:-len(emo)]
+    return True
 
 
 def _plain(e):
@@ -379,12 +386,14 @@ class Composer:
             if self.emoticons and raw in EMOTICONS and not ch.isalpha():
                 self._finish(EMOTICONS[raw])        # ":)" -> 🙂 sofort
                 self.last_conv = (EMOTICONS[raw], raw)
+                self.no_convert = False
                 return True
             raw = ':' + self.query
             if ch in BOUNDARY_CHARS and self._emoticon_or_raw() != raw:
                 emoji = self._emoticon_or_raw()     # ":D " -> 😄 am Wortende
                 self._finish(emoji + ch)
                 self.last_conv = (emoji, raw)
+                self.no_convert = False
                 return True
             self._finish(raw + ch)
             return True
@@ -631,6 +640,7 @@ class Composer:
             self.ui.commit(emoji)
             self.tail, self.prev = pre + emoji, emoji[-1]
             self.last_conv = (emoji, emo)
+            self.no_convert = False
             self.armed = False
             return True
         return False
@@ -667,6 +677,7 @@ class Composer:
                 self.tail = pre + emoji + (ch or '')
                 self.prev = self.tail[-1]
                 self.last_conv = (emoji, emo)
+                self.no_convert = False
                 return bool(ch)  # Leerzeichen/Satzzeichen geschluckt, Enter geht durch
         return None
 

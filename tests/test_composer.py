@@ -607,6 +607,27 @@ class EmoticonTest(unittest.TestCase):
         a.type(' <3')                                   # und mit Leerzeichen
         self.assertEqual(a.text, '<3❤️ ❤️')
 
+    def test_raw_emoticon_after_letter_does_not_enable_next(self):
+        a = self.app()
+        a.type('x<3<3')                                 # x<3 blieb roh -> zweites auch
+        self.assertEqual(a.text, 'x<3<3')
+        a = self.app()
+        a.type('x<3:) ')
+        self.assertEqual(a.text, 'x<3:) ')
+
+    def test_words_ending_like_emoticon_are_no_boundary(self):
+        for word in ('0xD', 'boxD', 'C:o'):
+            a = self.app()
+            a.type(word + '<3')
+            self.assertEqual(a.text, word + '<3', word)
+
+    def test_revert_then_immediate_then_word_end(self):
+        a = self.app()
+        a.type('<3')
+        a.key('BackSpace')
+        a.type('<3xD ')
+        self.assertEqual(a.text, '<3❤️😆 ')
+
     def test_backspace_reverts_compose_smiley(self):
         a = self.app()
         a.type('na :)')
