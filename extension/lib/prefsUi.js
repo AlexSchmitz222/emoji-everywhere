@@ -341,7 +341,7 @@ function generalPage(window, settings) {
 
     const emoticons = new Adw.SwitchRow({
         title: 'Emoticons ersetzen',
-        subtitle: ':) → 🙂, ;) → 😉, :D → 😄, &lt;3 → ❤️ … am Wortende (Leerzeichen, Satzzeichen, Enter)',
+        subtitle: ':) → 🙂, ;) → 😉, &lt;3 → ❤️ … sofort; :D, :P, xD erst am Wortende. Backspace direkt danach macht es rückgängig.',
     });
     settings.bind('emoticons', emoticons, 'active', Gio.SettingsBindFlags.DEFAULT);
     g.add(emoticons);

@@ -475,6 +475,81 @@ class PrivateTest(unittest.TestCase):
         self.assertEqual(a.c.variant_pref, {})
 
 
+TONES5 = ['\U0001F3FB', '\U0001F3FC', '\U0001F3FD', '\U0001F3FE', '\U0001F3FF']
+RUN, RUN_W, RUN_M = '🏃', '🏃\u200d♀️', '🏃\u200d♂️'
+FORM_DATA = [
+    [RUN, ['runner'], [], [RUN + t for t in TONES5],
+     [[RUN, 'Person'], [RUN_W, 'Frau'], [RUN_M, 'Mann']]],
+    [RUN_W, ['woman_running'], [], ['🏃' + t + '\u200d♀️' for t in TONES5]],
+    [RUN_M, ['man_running'], [], ['🏃' + t + '\u200d♂️' for t in TONES5]],
+    ['🍙', ['rice_ball'], []],
+]
+
+
+class FormTest(unittest.TestCase):
+    def app(self):
+        a = FakeApp(EmojiIndex(FORM_DATA))
+        a.c.fuzzy = False
+        return a
+
+    def test_main_list_shows_only_root(self):
+        a = self.app()
+        a.type(':run')
+        self.assertEqual(a.popup, [RUN])
+        self.assertTrue(a.c.has_more(RUN))
+
+    def test_form_found_directly_by_name(self):
+        a = self.app()
+        a.type(':woman_r')
+        self.assertEqual(a.popup, [RUN_W])
+
+    def test_two_levels_and_back(self):
+        a = self.app()
+        a.type(':run')
+        a.key('Right')                                   # Stufe 1: Formen
+        self.assertEqual(a.popup, [RUN, RUN_W, RUN_M])
+        self.assertEqual([c for _, c in a.cands], ['Person', 'Frau', 'Mann'])
+        self.assertEqual(a.hint, '← zurück')
+        a.key('Down')                                    # Frau
+        self.assertTrue(a.c.has_more(RUN_W))
+        a.key('Right')                                   # Stufe 2: Hautfarben der Frau
+        self.assertEqual(a.popup[0], RUN_W)
+        self.assertEqual(len(a.popup), 6)
+        self.assertFalse(a.c.has_more(a.popup[1]))
+        a.key('Left')                                    # zurück zu den Formen, Frau gewählt
+        self.assertEqual(a.popup[a.cursor], RUN_W)
+        a.key('Left')                                    # zurück zur Liste
+        self.assertEqual(a.popup, [RUN])
+        self.assertIsNone(a.hint)
+
+    def test_pick_form_tone_learns_root_and_preselects(self):
+        a = self.app()
+        a.type(':run')
+        a.key('Right'); a.key('Down'); a.key('Right')
+        a.key('Down'); a.key('Down'); a.key('Down')      # mittel
+        a.key('Return')
+        self.assertEqual(a.text, '🏃\U0001F3FD\u200d♀️')
+        self.assertEqual(list(a.c.usage.scores()), [RUN])
+        a.type(' :run')
+        a.key('Right')
+        self.assertEqual(a.popup[a.cursor], RUN_W)       # Form vorausgewählt
+        a.key('Right')
+        self.assertEqual(a.popup[a.cursor], '🏃\U0001F3FD\u200d♀️')  # Hautfarbe auch
+
+    def test_pick_form_without_tone(self):
+        a = self.app()
+        a.type(':run')
+        a.key('Right'); a.key('Up')                      # wrap: Mann
+        a.key('Return')
+        self.assertEqual(a.text, RUN_M)
+
+    def test_no_forms_right_is_noop(self):
+        a = self.app()
+        a.type(':rice')
+        self.assertTrue(a.c.process(None, 'Right', False))
+        self.assertEqual(a.popup, ['🍙'])
+
+
 class EmoticonTest(unittest.TestCase):
     def app(self, surrounding=True):
         a = FakeApp(EmojiIndex(REOPEN_DATA), surrounding=surrounding)
@@ -501,6 +576,51 @@ class EmoticonTest(unittest.TestCase):
         a.type('ok :)')
         self.assertFalse(a.c.process(None, 'Return', False))
         self.assertEqual(a.text, 'ok 🙂')
+
+    def test_immediate_hearts(self):
+        a = self.app()
+        a.type('<3<3<3')
+        self.assertEqual(a.text, '❤️❤️❤️')
+
+    def test_immediate_without_space(self):
+        a = self.app()
+        a.type('ok ;)')
+        self.assertEqual(a.text, 'ok 😉')
+        a.type(':)')
+        self.assertEqual(a.text, 'ok 😉🙂')
+
+    def test_backspace_reverts(self):
+        a = self.app()
+        a.type('ich <3')
+        a.key('BackSpace')
+        self.assertEqual(a.text, 'ich <3')
+        a.type('0 Leute')                               # wollte eigentlich "<30"
+        self.assertEqual(a.text, 'ich <30 Leute')
+
+    def test_backspace_reverts_compose_smiley(self):
+        a = self.app()
+        a.type('na :)')
+        self.assertEqual(a.text, 'na 🙂')
+        a.key('BackSpace')
+        self.assertEqual(a.text, 'na :)')
+        a.key('BackSpace')                              # zweites Backspace löscht normal
+        self.assertEqual(a.text, 'na :')
+
+    def test_letter_emoticon_revert_not_reconverted(self):
+        a = self.app()
+        a.type(':D ')
+        self.assertEqual(a.text, '😄 ')
+        a.key('BackSpace'); a.key('BackSpace')          # Leerzeichen weg, dann rückgängig
+        self.assertEqual(a.text, ':D')
+        a.type(' ')
+        self.assertEqual(a.text, ':D ')                 # nicht gleich wieder ersetzen
+
+    def test_letter_emoticons_wait_for_word_end(self):
+        a = self.app()
+        a.type(':Daten')
+        self.assertTrue(a.c.active)                     # noch normale :-Eingabe
+        a.key('Escape')
+        self.assertEqual(a.text, ':Daten')
 
     def test_only_at_word_start(self):
         a = self.app()

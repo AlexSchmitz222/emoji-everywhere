@@ -267,11 +267,9 @@ class EmojiEngine(IBus.Engine):
             return
         self.table.clear()
         names = self.shared.show_names
-        in_variants = self.composer.variant_base is not None
-        variants = self.composer.index.variants
         for e, code in cands:
             if names:
-                more = '  ›' if not in_variants and e in variants else ''
+                more = '  ›' if self.composer.has_more(e) else ''
                 label = f'{e}  {code}{more}'
             else:
                 label = e

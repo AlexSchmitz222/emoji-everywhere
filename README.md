@@ -8,7 +8,7 @@ Das funktioniert in allen Apps, die IBus nutzen (GNOME unter Wayland).
 |---|---|
 | `:` + 2 Zeichen | Vorschläge erscheinen |
 | ↑ / ↓ (in der waagerechten Leiste ← / →) | auswählen |
-| → (in der waagerechten Leiste ↑) | Hautfarben des gewählten Emoji (markiert mit ›); ← bzw. ↓ oder Esc zurück |
+| → (in der waagerechten Leiste ↑) | Varianten des gewählten Emoji (markiert mit ›): Formen, dann Hautfarben; ← bzw. ↓ oder Esc zurück |
 | Enter / Tab / Klick | übernehmen |
 | Esc | Popup schließen; es bleibt für dieses Wort zu, der Text bleibt stehen |
 | Leertaste, Satzzeichen | Wort beenden, der Text bleibt stehen |
@@ -20,9 +20,9 @@ Das funktioniert in Apps, die IBus den Text um den Cursor mitteilen. Das tun die
 - **Kein Ärger mit normalem Text:** Nach Buchstaben und Ziffern löst `:` nichts aus, also bleiben `12:30`, `http://` und `Hinweis:` unverändert.
 - **Lernt mit:** Was du oft benutzt, steht weiter oben, auch vor besser passenden Namen. Hast du einmal `:sweat_smile:` gewählt, steht 😅 bei `:swe` vor 😓. Gewichte halbieren sich nach 14 Tagen ohne Benutzung.
 - **Verzeiht Tippfehler:** Ab 4 Zeichen ist ein Fehler erlaubt (`:smiel` → 😄).
-- **Hautfarben auf Wunsch:** Vorgeschlagen wird immer das neutrale Emoji. Varianten öffnest du mit → bzw. ↑, und die zuletzt gewählte ist beim nächsten Mal vorausgewählt.
+- **Varianten auf Wunsch:** Vorgeschlagen wird immer das neutrale Emoji (🏃 ›). Mit → bzw. ↑ öffnest du die Formen (Person, Frau, Mann, Haare, nach rechts …), ein weiteres → zeigt deren Hautfarben. Die zuletzt gewählte Kombination ist beim nächsten Mal vorausgewählt.
 - **Eigene Kürzel:** `:shrug` → `¯\_(ツ)_/¯`, `:mfg` → „Mit freundlichen Grüßen“. Die Kürzel legst du in den Einstellungen an.
-- **Emoticons (optional):** `:)` → 🙂, `;)` → 😉, `<3` → ❤️, ersetzt am Wortende.
+- **Emoticons (optional):** `:)` → 🙂, `;)` → 😉, `<3` → ❤️ werden sofort ersetzt (auch `<3<3<3`), `:D` `:P` `xD` erst am Wortende. Backspace direkt danach macht die Ersetzung rückgängig.
 - **Mehrsprachig:** Neben den Discord-Kurzcodes werden CLDR-Namen und -Schlagwörter in beliebigen Sprachen durchsucht (`:feuer`, `:feu`, `:fire` → 🔥).
 
 ## Installation

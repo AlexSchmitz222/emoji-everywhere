@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SHORTCODES = os.path.join(HERE, 'data', 'shortcodes.json')
 CACHE_DIR = os.path.join(os.environ.get('XDG_CACHE_HOME', os.path.expanduser('~/.cache')),
                          'emoji-everywhere')
-CACHE_VERSION = 3
+CACHE_VERSION = 5
 
 SKIN_TONES = {chr(c) for c in range(0x1F3FB, 0x1F400)}
 WORD = re.compile(r'^[\w+\-]+$')
@@ -60,15 +60,63 @@ def skin_variants(entries):
             continue
         base = norm(''.join(ch for ch in e if ch not in SKIN_TONES))
         lst = out.setdefault(base, [])
-        if e not in lst:
+        if norm(e) not in {norm(v) for v in lst}:  # 🏃🏻‍♀️ und 🏃🏻‍♀ sind dasselbe
             lst.append(e)
     for lst in out.values():
         lst.sort(key=lambda v: next(ch for ch in v if ch in SKIN_TONES))
     return out
 
 
+ZWJ = '\u200d'
+GENDER = {'\u2640': 'Frau', '\u2642': 'Mann'}           # ♀ ♂ (per ZWJ angehängt)
+PERSON = {'\U0001F468': 'Mann', '\U0001F469': 'Frau'}   # 👨 👩 (statt 🧑 vorne)
+HAIR = {'\U0001F9B0': 'rote Haare', '\U0001F9B1': 'lockige Haare',
+        '\U0001F9B3': 'weiße Haare', '\U0001F9B2': 'Glatze'}
+DIRECTION = '\u27a1'                                    # ➡ (nach rechts schauend)
+_GENDER_ORDER = ['Person', 'Frau', 'Mann']
+
+
+def split_form(e):
+    """Zerlegt ein Emoji ohne Hautfarbe in (neutrale Wurzel, Geschlecht, Haare,
+    Richtung) - z. B. 🏃‍♀️‍➡️ -> (🏃, Frau, None, True), 👩‍⚕️ -> (🧑‍⚕️, Frau, ...)."""
+    parts = norm(e).split(ZWJ)
+    gender, hair, direction = 'Person', None, False
+    if len(parts) > 1 and parts[-1] == DIRECTION:
+        parts, direction = parts[:-1], True
+    if len(parts) > 1 and parts[-1] in GENDER:
+        gender, parts = GENDER[parts[-1]], parts[:-1]
+    if parts[0] in PERSON:
+        gender, parts = PERSON[parts[0]], ['\U0001F9D1'] + parts[1:]
+    if len(parts) > 1 and parts[-1] in HAIR:
+        hair, parts = HAIR[parts[-1]], parts[:-1]
+    return ZWJ.join(parts), gender, hair, direction
+
+
+def form_groups(emojis):
+    """{neutrale Wurzel (norm): [[form, label], ...]} für Emoji mit Varianten nach
+    Geschlecht, Haaren oder Blickrichtung. Nur Gruppen, deren Wurzel es gibt (👨‍👩‍👧
+    hat z. B. keine "🧑‍👩‍👧"-Wurzel und bleibt für sich)."""
+    by_norm = {}
+    for e in emojis:
+        by_norm.setdefault(norm(e), e)
+    groups = {}
+    for key, e in by_norm.items():
+        root, gender, hair, direction = split_form(e)
+        if root not in by_norm:
+            continue
+        label = ', '.join([gender] + ([hair] if hair else []) + (['nach rechts'] if direction else []))
+        order = (direction, list(HAIR.values()).index(hair) + 1 if hair else 0,
+                 _GENDER_ORDER.index(gender))
+        groups.setdefault(root, []).append((order, e, label))
+    out = {}
+    for root, forms in groups.items():
+        if len(forms) > 1:
+            out[root] = [[e, label] for _, e, label in sorted(forms, key=lambda f: f[0])]
+    return out
+
+
 def build(langs):
-    """[[emoji, [kurzcodes], [schlagwörter], [hautfarben-varianten]], ...] in
+    """[[emoji, [kurzcodes], [schlagwörter], [hautfarben], [[form, label], ...]], ...] in
     CLDR-Reihenfolge. Englisch ist immer die Basis (Reihenfolge + Kategorien)."""
     with open(SHORTCODES, encoding='utf-8') as f:
         shortcodes = json.load(f)
@@ -77,6 +125,9 @@ def build(langs):
     extra = [{norm(d.get_emoji()): d for d in _load_dict(l)} for l in langs if l != 'en']
     use_en = 'en' in langs
     variants = skin_variants(d.get_emoji() for d in base)
+    forms = form_groups(d.get_emoji() for d in base
+                        if d.get_category() and d.get_category() != 'Component'
+                        and not SKIN_TONES & set(d.get_emoji()))
 
     out, seen = [], set()
     for d in base:
@@ -103,7 +154,7 @@ def build(langs):
         codes = list(dict.fromkeys(c for c in codes if c))
         kw = (k.strip().lower().replace(' ', '_') for k in kw)
         kw = [k for k in dict.fromkeys(kw) if WORD.match(k) and k not in codes]
-        out.append([e, codes, kw, variants.get(key, [])])
+        out.append([e, codes, kw, variants.get(key, []), forms.get(key, [])])
     return out
 
 

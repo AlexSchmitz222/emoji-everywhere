@@ -62,8 +62,9 @@ def fuzzy_prefix(q, word):
     return any(_one_edit(q, word[:m]) for m in (n, n - 1, n + 1) if 0 < m <= len(word))
 
 
-# Emoticon -> Emoji (optional, Einstellung "emoticons"). Ersetzt wird erst am
-# Wortende (Leerzeichen, Satzzeichen, Enter) und nur am Wortanfang.
+# Emoticon -> Emoji (optional, Einstellung "emoticons"). Sofort beim letzten Zeichen,
+# außer wenn es ein Buchstabe ist (:D :P xD -> erst am Wortende). Backspace direkt
+# danach macht die Ersetzung rückgängig.
 EMOTICONS = {
     ':)': '🙂', ':-)': '🙂', ':(': '🙁', ':-(': '🙁', ';)': '😉', ';-)': '😉',
     ':D': '😄', ':-D': '😄', 'xD': '😆', 'XD': '😆',
@@ -82,16 +83,30 @@ SKIN_TONE_NAMES = {'\U0001F3FB': 'hell', '\U0001F3FC': 'mittelhell', '\U0001F3FD
                    '\U0001F3FE': 'mitteldunkel', '\U0001F3FF': 'dunkel'}
 
 
+def _emoticon_start_ok(pre):
+    """Emoticon nicht direkt nach Buchstabe/Ziffer (abc:) x<3 bleiben), aber nach
+    Leerzeichen, Satzzeichen oder einem Emoji (für <3<3<3)."""
+    return not pre or not pre[-1].isalnum()
+
+
+def _plain(e):
+    """Emoji ohne Hautfarbe und ohne Variation Selector (zum Vergleichen von Formen)."""
+    return ''.join(ch for ch in e if ch not in SKIN_TONE_NAMES and ch != '\ufe0f')
+
+
 def tone_name(variant):
     return next((n for t, n in SKIN_TONE_NAMES.items() if t in variant), 'neutral')
 
 
 class EmojiIndex:
     def __init__(self, entries):
-        # entries: [[emoji, [kurzcodes], [schlagwörter], ([hautfarben-varianten])], ...]
+        # entries: [[emoji, [kurzcodes], [schlagwörter], ([hautfarben]), ([[form, label]])], ...]
         # Eigene Kürzel kommen als normale Einträge ganz vorne dazu.
         self.entries = [(ent[0], ent[1], ent[2]) for ent in entries]
-        self.variants = {ent[0]: ent[3] for ent in entries if len(ent) > 3 and ent[3]}
+        self.variants = {ent[0]: ent[3] for ent in entries if len(ent) > 3 and ent[3]}  # Hautfarben
+        self.forms = {ent[0]: [tuple(f) for f in ent[4]]
+                      for ent in entries if len(ent) > 4 and ent[4]}  # Geschlecht/Haare/Richtung
+        self.root_of = {f: root for root, forms in self.forms.items() for f, _ in forms}
         self.by_code = {}
         self.name_of = {}
         for e, codes, _ in self.entries:
@@ -148,7 +163,19 @@ class EmojiIndex:
                     learned = 0
                 hits.append((tier > 0, -learned, tier, len(code), i, e, code))
         hits.sort()
-        return [(e, c) for *_, e, c in hits[:limit]]
+        # Formen (🏃‍♀️, 👩‍⚕️ …) nicht neben ihrer neutralen Wurzel anzeigen: Passt die
+        # Wurzel selbst, steht nur sie da (Formen über →); sonst die beste Form.
+        matched = {h[5] for h in hits}
+        out, seen = [], set()
+        for *_, e, c in hits:
+            root = self.root_of.get(e, e)
+            if root in seen or (root != e and root in matched):
+                continue
+            seen.add(root)
+            out.append((e, c))
+            if len(out) >= limit:
+                break
+        return out
 
 
 class Usage:
@@ -222,7 +249,9 @@ class Composer:
         self.min_query = min_query
         self.fuzzy = fuzzy
         self.horizontal = False  # waagerechte Leiste (nur Emoji, ohne Namen)
-        self.emoticons = False   # :) -> 🙂 usw. am Wortende
+        self.emoticons = False   # :) -> 🙂 usw.
+        self.last_conv = None    # (emoji, emoticon) der letzten Ersetzung: Backspace macht rückgängig
+        self.no_convert = False  # nach Rückgängig: dieses Wort nicht wieder ersetzen
         self.learn = True        # False in privaten Feldern (Inkognito): nichts merken
         self.show_hint = True    # Hinweiszeile "← zurück" in der Varianten-Ansicht
         self.prev = None         # Zeichen vor dem Cursor (None = unbekannt)
@@ -233,8 +262,9 @@ class Composer:
         self.reopened = None     # Wort (ohne ":"), zu dem das Popup wieder offen ist
         self.dismissed = False   # Esc gedrückt: dieses Wort in Ruhe lassen
         self.armed = False       # Cursor wurde per Taste bewegt -> Wieder-Öffnen erlaubt
-        self.variant_base = None  # Emoji, dessen Hautfarben gerade gezeigt werden
-        self._saved = None       # (kandidaten, auswahl) der Hauptliste
+        self.variant_base = None  # neutrales Emoji, dessen Varianten gerade offen sind
+        self._level = 'main'     # 'main' | 'forms' (Frau/Mann/…) | 'tones' (Hautfarben)
+        self._stack = []         # (kandidaten, auswahl, ebene) der Ebenen darüber
         self.cands = []
         self.sel = 0
 
@@ -247,7 +277,9 @@ class Composer:
         self.reopened = None
         self.dismissed = False
         self.armed = False
-        self.variant_base = None
+        self.last_conv = None
+        self.no_convert = False
+        self._clear_variants()
         self.cands = []
         self.prev = None
         self.tail = None
@@ -340,8 +372,18 @@ class Composer:
             self.flush()
             self.dismissed = True  # bleibt zu, bis das Wort zu Ende ist
             return had_popup
-        if ch:  # Leerzeichen, Satzzeichen ...
-            raw = self._emoticon_or_raw() if ch in BOUNDARY_CHARS else ':' + self.query
+        if ch:  # Leerzeichen, Satzzeichen, ")" ...
+            raw = ':' + self.query + ch
+            if self.emoticons and raw in EMOTICONS and not ch.isalpha():
+                self._finish(EMOTICONS[raw])        # ":)" -> 🙂 sofort
+                self.last_conv = (EMOTICONS[raw], raw)
+                return True
+            raw = ':' + self.query
+            if ch in BOUNDARY_CHARS and self._emoticon_or_raw() != raw:
+                emoji = self._emoticon_or_raw()     # ":D " -> 😄 am Wortende
+                self._finish(emoji + ch)
+                self.last_conv = (emoji, raw)
+                return True
             self._finish(raw + ch)
             return True
         # Pfeil links/rechts, Pos1, Entf ...
@@ -353,8 +395,9 @@ class Composer:
         if not 0 <= i < len(self.cands):
             return
         e = self.cands[i][0]
-        base = self.variant_base or e
-        if self.variant_base is not None and self.learn:
+        # gelernt wird immer das neutrale Emoji der Gruppe (🏃 für 🏃🏽‍♀️)
+        base = self.variant_base or self.index.root_of.get(e, e)
+        if self.learn and (self.variant_base is not None or e != base):
             self.variant_pref[base] = e  # beim nächsten Mal vorausgewählt
         if self.reopened is not None:
             self._replace(e, base)
@@ -374,31 +417,53 @@ class Composer:
         open_keys, back_keys = ((('Up', 'KP_Up'), ('Down', 'KP_Down')) if self.horizontal
                                 else (('Right', 'KP_Right'), ('Left', 'KP_Left')))
         if key in open_keys:
-            if self.variant_base is None and self.index.variants.get(self.cands[self.sel][0]):
-                self._open_variants()
-                return True
-            # ohne Varianten: nichts tun (nicht versehentlich das Popup schließen)
+            self._open_level()  # ohne Varianten: nichts tun (Popup nicht versehentlich schließen)
             return True
-        if key in back_keys or (key == 'Escape' and self.variant_base is not None):
-            if self.variant_base is not None:
-                self._close_variants()
+        if key in back_keys or (key == 'Escape' and self._stack):
+            if self._stack:
+                self._close_level()
                 return True
             return True if self.horizontal else None
         return None
 
-    def _open_variants(self):
-        base = self.cands[self.sel][0]
-        self._saved = (self.cands, self.sel)
-        self.variant_base = base
-        self.cands = [(v, tone_name(v)) for v in [base] + self.index.variants[base]]
-        pref = self.variant_pref.get(base)
-        self.sel = next((k for k, (v, _) in enumerate(self.cands) if v == pref), 0)
+    def has_more(self, e):
+        """Lässt sich e mit → weiter aufklappen? (für die ›-Markierung)"""
+        if self._level == 'main':
+            return e in self.index.forms or e in self.index.variants
+        if self._level == 'forms':
+            return e in self.index.variants
+        return False
+
+    def _open_level(self):
+        """Hauptliste -> Formen (Frau/Mann/…) -> Hautfarben, je nachdem was es gibt."""
+        e = self.cands[self.sel][0]
+        if self._level == 'main' and e in self.index.forms:
+            level, cands = 'forms', list(self.index.forms[e])
+        elif self._level in ('main', 'forms') and e in self.index.variants:
+            level, cands = 'tones', [(v, tone_name(v)) for v in [e] + self.index.variants[e]]
+        else:
+            return
+        if self._level == 'main':
+            self.variant_base = self.index.root_of.get(e, e)
+        self._stack.append((self.cands, self.sel, self._level))
+        self._level, self.cands = level, cands
+        # zuletzt gewählte Kombination vorauswählen (Form bzw. genaue Hautfarbe)
+        pref = self.variant_pref.get(self.variant_base)
+        want = pref if level == 'tones' else (_plain(pref) if pref else None)
+        self.sel = next((k for k, (v, _) in enumerate(cands)
+                         if (v if level == 'tones' else _plain(v)) == want), 0)
         self._render()
 
-    def _close_variants(self):
-        self.variant_base = None
-        self.cands, self.sel = self._saved
+    def _close_level(self):
+        self.cands, self.sel, self._level = self._stack.pop()
+        if self._level == 'main':
+            self.variant_base = None
         self._render()
+
+    def _clear_variants(self):
+        self.variant_base = None
+        self._level = 'main'
+        self._stack = []
 
     # -- intern: Popup zu einem schon geschriebenen Wort -------------------
 
@@ -449,7 +514,7 @@ class Composer:
             return
         if word != self.reopened or self.variant_base is not None:
             self.sel = 0
-        self.variant_base = None
+        self._clear_variants()
         self.reopened = word
         self.cands = cands
         self._render()
@@ -457,14 +522,14 @@ class Composer:
     def _close_reopened(self):
         if self.reopened is not None:
             self.reopened = None
-            self.variant_base = None
+            self._clear_variants()
             self.cands = []
             self.ui.hide()
 
     def _replace(self, e, base):
         n = len(self.reopened) + 1  # inkl. ":"
         self.reopened = None
-        self.variant_base = None
+        self._clear_variants()
         self.cands = []
         self.ui.hide()
         self._record(base)
@@ -512,17 +577,27 @@ class Composer:
     def _idle(self, ch, key, has_mod):
         if has_mod:
             self.prev = self.tail = None
+            self.last_conv = None
             return False
+        if key == 'BackSpace' and self._revert_conversion():
+            return True
+        if ch:
+            self.last_conv = None
         if ch == ':' and not (self.prev and (self.prev.isalnum() or self.prev in ':/')):
             self.active = True
             self.dismissed = False
             self.query = ''
             self._update()
             return True
-        if self.emoticons and (ch in BOUNDARY_CHARS if ch else key in self.ENTER_KEYS[:2]):
-            converted = self._convert_emoticon_before_cursor(ch)
-            if converted is not None:
-                return converted
+        if self.emoticons and ch and not ch.isalpha() and self._immediate_emoticon(ch):
+            return True
+        if ch in BOUNDARY_CHARS if ch else key in self.ENTER_KEYS[:2]:
+            if self.no_convert:                     # Wortende nach Rückgängig: in Ruhe lassen
+                self.no_convert = False
+            elif self.emoticons:
+                converted = self._convert_emoticon_before_cursor(ch)
+                if converted is not None:
+                    return converted
         if ch:
             self._pass(ch)
         elif key == 'BackSpace':
@@ -530,7 +605,48 @@ class Composer:
         else:  # Pfeiltasten, Pos1 ...: Text vor dem Cursor unbekannt bis zur nächsten Meldung
             self.prev = self.tail = None
             self.armed = key in CURSOR_KEYS
+            self.last_conv = None
+            self.no_convert = False
         return False
+
+    def _immediate_emoticon(self, ch):
+        """Emoticons, die nicht auf einen Buchstaben enden (<3 :) ;) :/ …), sofort
+        beim letzten Zeichen ersetzen - so geht auch <3<3<3. Auf Buchstaben endende
+        (:D :P xD) erst am Wortende, sonst ließe sich :Daten nicht tippen."""
+        if self.tail is None:
+            return False
+        text = self.tail + ch
+        for emo in _EMOTICONS_LONGEST_FIRST:
+            if emo[-1].isalpha() or not text.endswith(emo):
+                continue
+            pre = text[:-len(emo)]
+            n = len(emo) - 1                        # so viele Zeichen stehen schon in der App
+            if not _emoticon_start_ok(pre) or (n and not self.has_surrounding):
+                return False
+            emoji = EMOTICONS[emo]
+            if n:
+                self.ui.delete_before(n)
+            self.ui.commit(emoji)
+            self.tail, self.prev = pre + emoji, emoji[-1]
+            self.last_conv = (emoji, emo)
+            self.armed = False
+            return True
+        return False
+
+    def _revert_conversion(self):
+        """Backspace direkt nach einer Ersetzung: ❤️ wird wieder zu <3."""
+        if not self.last_conv or not self.has_surrounding or self.tail is None:
+            return False
+        emoji, original = self.last_conv
+        if not self.tail.endswith(emoji):
+            return False
+        self.ui.delete_before(len(emoji))
+        self.ui.commit(original)
+        self.tail = self.tail[:-len(emoji)] + original
+        self.prev = original[-1]
+        self.last_conv = None
+        self.no_convert = True
+        return True
 
     def _convert_emoticon_before_cursor(self, ch):
         """Steht direkt vor dem Cursor ein Emoticon (am Wortanfang)? Dann ersetzen.
@@ -541,13 +657,14 @@ class Composer:
         for emo in _EMOTICONS_LONGEST_FIRST:
             if self.tail.endswith(emo):
                 pre = self.tail[:-len(emo)]
-                if pre and not pre[-1].isspace():
+                if not _emoticon_start_ok(pre):
                     return None
                 emoji = EMOTICONS[emo]
                 self.ui.delete_before(len(emo))
                 self.ui.commit(emoji + (ch or ''))
                 self.tail = pre + emoji + (ch or '')
                 self.prev = self.tail[-1]
+                self.last_conv = (emoji, emo)
                 return bool(ch)  # Leerzeichen/Satzzeichen geschluckt, Enter geht durch
         return None
 
@@ -556,7 +673,7 @@ class Composer:
         return EMOTICONS.get(raw, raw) if self.emoticons else raw
 
     def _update(self):
-        self.variant_base = None
+        self._clear_variants()
         self.cands = (self.index.search(self.query, self.usage.scores(), fuzzy=self.fuzzy)
                       if len(self.query) >= self.min_query else [])
         self.sel = 0
@@ -569,7 +686,7 @@ class Composer:
     def _finish(self, text):
         self.active = False
         self.query = ''
-        self.variant_base = None
+        self._clear_variants()
         self.cands = []
         self.ui.hide()
         self.ui.commit(text)
