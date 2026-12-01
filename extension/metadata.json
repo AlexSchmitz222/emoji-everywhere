@@ -4,5 +4,5 @@
   "description": "Begleiter für die IBus-Engine Emoji Everywhere (:name tippen → Emoji): Schalter in den Schnelleinstellungen, Ausnahmen pro App, Sprachen, Anzeige und gelernte Emoji.",
   "shell-version": ["50"],
   "settings-schema": "org.gnome.shell.extensions.emoji-everywhere",
-  "version": 1
+  "version": 2
 }

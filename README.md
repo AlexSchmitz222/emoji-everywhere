@@ -32,7 +32,7 @@ Extension und IBus-Engine stecken zusammen in einer ZIP. Installiert wird nach
 **Aus der Release-ZIP** (fertige Stände liegen in [releases/](releases/)):
 
 ```bash
-gnome-extensions install --force releases/emoji-everywhere@alexschmitz222.github.io-v1.shell-extension.zip
+gnome-extensions install --force releases/emoji-everywhere@alexschmitz222.github.io-v2.shell-extension.zip
 bash ~/.local/share/gnome-shell/extensions/emoji-everywhere@alexschmitz222.github.io/setup-engine.sh
 ```
 
