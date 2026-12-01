@@ -2,9 +2,8 @@
 //
 // Einstellungsfenster (GTK/libadwaita). Nur Oberfläche: Entscheidungen und Regeln
 // kommen aus core.js, Systemzugriffe über den Plattform-Adapter (platform.js).
-// Ohne resource:///-Importe, damit es auch außerhalb der GNOME Shell läuft:
-// in gnome-extensions prefs, als eigenständige App (emoji-everywhere-settings,
-// z. B. unter KDE) und im Test (tests/prefs_smoke.js).
+// Ohne resource:///-Importe, damit es auch außerhalb von gnome-extensions prefs
+// läuft (z. B. im Test tests/prefs_smoke.js).
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
