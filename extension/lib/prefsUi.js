@@ -1,66 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Einstellungsfenster. Absichtlich ohne resource:///-Importe, damit es sich
-// auch außerhalb von gnome-extensions testen lässt (siehe tests/prefs_smoke.js).
+// Einstellungsfenster (GTK/libadwaita). Nur Oberfläche: Entscheidungen und Regeln
+// kommen aus core.js, Systemzugriffe über den Plattform-Adapter (platform.js).
+// Ohne resource:///-Importe, damit es auch außerhalb der GNOME Shell läuft:
+// in gnome-extensions prefs, als eigenständige App (emoji-everywhere-settings,
+// z. B. unter KDE) und im Test (tests/prefs_smoke.js).
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
-import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
-import IBus from 'gi://IBus';
 
-const DICT_DIR = '/usr/share/ibus/dicts';
-const DBUS_NAME = 'io.github.EmojiEverywhere';
-const DBUS_PATH = '/io/github/EmojiEverywhere';
-const DBUS_IFACE = 'io.github.EmojiEverywhere';
-const USAGE_FILE = GLib.build_filenamev([GLib.get_user_data_dir(), 'emoji-everywhere', 'usage.json']);
-const HALF_LIFE_DAYS = 14;  // wie in composer.py
+import * as core from './core.js';
+import {createPlatform} from './platform.js';
 
-// ---------------------------------------------------------------- Helfer
-
-const languageNames = (() => {
-    try {
-        return new Intl.DisplayNames(['de'], {type: 'language'});
-    } catch {
-        return null;
-    }
-})();
-
-function languageName(code) {
-    try {
-        const name = languageNames?.of(code.replace('_', '-'));
-        if (name && name !== code)
-            return name;
-    } catch {
-        // unbekannter Code
-    }
-    return code;
-}
-
-function availableLanguages() {
-    const codes = [];
-    try {
-        const en = Gio.File.new_for_path(DICT_DIR).enumerate_children(
-            'standard::name', Gio.FileQueryInfoFlags.NONE, null);
-        let info;
-        while ((info = en.next_file(null))) {
-            const m = info.get_name().match(/^emoji-(.+)\.dict$/);
-            if (m)
-                codes.push(m[1]);
-        }
-    } catch (e) {
-        logError(e, 'emoji-everywhere: Sprachen');
-    }
-    return codes.sort((a, b) => languageName(a).localeCompare(languageName(b), 'de'));
-}
-
-function appInfo(id) {
-    try {
-        return GioUnix.DesktopAppInfo.new(id);
-    } catch {
-        return null;
-    }
-}
+// ---------------------------------------------------------------- Bausteine
 
 function iconButton(iconName, tooltip, onClick) {
     const b = new Gtk.Button({
@@ -97,10 +50,7 @@ function choose(parent, title, items, onPick) {
         });
         list.append(row);
     }
-    list.set_filter_func(row => {
-        const q = search.text.trim().toLowerCase();
-        return !q || `${row.title} ${row.subtitle}`.toLowerCase().includes(q);
-    });
+    list.set_filter_func(row => core.matchesQuery({title: row.title, subtitle: row.subtitle}, search.text));
     search.connect('search-changed', () => list.invalidate_filter());
     search.connect('activate', () => {  // Enter nimmt den ersten Treffer
         for (let r = list.get_first_child(); r; r = r.get_next_sibling()) {
@@ -134,194 +84,116 @@ function dynamicRows(page, group, settings, key, build) {
     return refresh;
 }
 
-// ---------------------------------------------------------------- D-Bus / Gelerntes
+// ---------------------------------------------------------------- Gelerntes
 
-function callEngine(method, params = null) {
-    try {
-        return Gio.DBus.session.call_sync(DBUS_NAME, DBUS_PATH, DBUS_IFACE, method, params,
-            null, Gio.DBusCallFlags.NO_AUTO_START, 1000, null);
-    } catch {
-        return null;  // Engine läuft nicht
-    }
+/** Live von der Engine, sonst aus der Datei. */
+function loadUsage(platform) {
+    const live = platform.engine.getUsage();
+    if (live)
+        return {live: true, items: live};
+    return {live: false, items: core.usageItems(platform.usage.read(), platform.nowSec())};
 }
 
-function readUsageFile() {
-    try {
-        const [, bytes] = GLib.file_get_contents(USAGE_FILE);
-        return JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-        return {};
-    }
+function setWeight(platform, emoji, weight) {
+    if (!platform.engine.setWeight(emoji, weight))
+        platform.usage.write(core.withWeight(platform.usage.read(), emoji, weight, platform.nowSec()));
 }
 
-function writeUsageFile(data) {
-    GLib.mkdir_with_parents(GLib.path_get_dirname(USAGE_FILE), 0o755);
-    GLib.file_set_contents(USAGE_FILE, JSON.stringify(data));
-}
-
-/** [[emoji, gewicht, name], ...] - live von der Engine, sonst aus der Datei. */
-function loadUsage() {
-    const res = callEngine('GetUsage');
-    if (res)
-        return {live: true, items: JSON.parse(res.deepUnpack()[0])};
-    const now = Date.now() / 1000;
-    const items = Object.entries(readUsageFile()).map(([e, v]) => {
-        const [score, ts] = Array.isArray(v) ? v : [v, now];
-        return [e, score * 0.5 ** (Math.max(0, now - ts) / (HALF_LIFE_DAYS * 86400)), ''];
-    }).filter(([, s]) => s >= 0.05).sort((a, b) => b[1] - a[1]);
-    return {live: false, items};
-}
-
-function setWeight(emoji, weight) {
-    if (callEngine('SetWeight', new GLib.Variant('(sd)', [emoji, weight])))
-        return;
-    const data = readUsageFile();
-    if (weight <= 0)
-        delete data[emoji];
-    else
-        data[emoji] = [weight, Date.now() / 1000];
-    writeUsageFile(data);
-}
-
-function resetUsage() {
-    if (!callEngine('ResetUsage'))
-        writeUsageFile({});
+function resetUsage(platform) {
+    if (!platform.engine.resetUsage())
+        platform.usage.write({});
 }
 
 // ---------------------------------------------------------------- Seiten
 
-/** Status-Zeile: läuft die Engine, ist 🙂 aktiv, ist alles eingeschaltet? Live. */
-function statusGroup(page, settings) {
+/** Status-Zeile: läuft die Engine, ist sie aktiv, ist alles eingeschaltet? Live. */
+function statusGroup(page, settings, platform) {
     const group = new Adw.PreferencesGroup();
     const row = new Adw.ActionRow({title: 'Engine', use_markup: false});
     const icon = new Gtk.Image({pixel_size: 24});
     row.add_prefix(icon);
-    // Ein Knopf, zwei Aufgaben: Engine läuft nicht -> IBus neu starten;
-    // IBus nutzt eine andere Engine als GNOME anzeigt -> Engine wieder setzen
-    const restart = new Gtk.Button({valign: Gtk.Align.CENTER});
-    restart.connect('clicked', () => {
-        const cmd = running ? 'ibus engine emoji-everywhere' : 'ibus restart';
+    const button = new Gtk.Button({valign: Gtk.Align.CENTER});
+    row.add_suffix(button);
+    group.add(row);
+
+    let running = false;
+    let ibusEngine = null;
+    let action = null;
+
+    const update = () => {
+        const sources = platform.inputSources?.state() ?? {configured: null, active: null};
+        const status = core.evaluateStatus({
+            running, ibusEngine, enabled: settings.get_boolean('enabled'), ...sources,
+        });
+        action = status.action;
+        icon.icon_name = {success: 'emblem-ok-symbolic', warning: 'dialog-warning-symbolic',
+            error: 'dialog-error-symbolic'}[status.state];
+        for (const c of ['success', 'warning', 'error'])
+            icon.remove_css_class(c);
+        icon.add_css_class(status.state);
+        row.subtitle = status.text;
+        button.visible = action !== null;
+        button.label = action === 'repair' ? 'Reparieren' : 'IBus neu starten';
+        button.tooltip_text = action === 'repair'
+            ? 'Setzt Emoji Everywhere wieder als IBus-Engine'
+            : 'Startet IBus und damit die Engine neu';
+    };
+
+    const watcher = platform.ibus.watchGlobalEngine(name => {
+        ibusEngine = name;
+        update();
+    });
+    button.connect('clicked', () => {
         try {
-            GLib.spawn_command_line_async(cmd);
-            restart.sensitive = false;
-            row.subtitle = running ? 'Wird repariert …' : 'Wird neu gestartet …';
-            GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, running ? 1 : 4, () => {
-                restart.sensitive = true;
-                refreshEngine();
-                return GLib.SOURCE_REMOVE;
+            if (action === 'repair')
+                platform.ibus.activateEngine();
+            else
+                platform.ibus.restart();
+            button.sensitive = false;
+            row.subtitle = action === 'repair' ? 'Wird repariert …' : 'Wird neu gestartet …';
+            platform.later(action === 'repair' ? 1 : 4, () => {
+                button.sensitive = true;
+                watcher.refresh();
             });
         } catch (e) {
             row.subtitle = `Fehlgeschlagen: ${e.message}`;
         }
     });
-    row.add_suffix(restart);
-    group.add(row);
 
-    const sources = new Gio.Settings({schema_id: 'org.gnome.desktop.input-sources'});
-    let running = false;
-    let ibusEngine = null;  // was IBus tatsächlich nutzt (null = unbekannt)
-
-    const update = () => {
-        // mru-sources[0] ist die gerade aktive Eingabequelle
-        const mru = sources.get_value('mru-sources').deepUnpack();
-        const active = mru.length && mru[0][0] === 'ibus' && mru[0][1] === 'emoji-everywhere';
-        const configured = sources.get_value('sources').deepUnpack()
-            .some(([t, id]) => t === 'ibus' && id === 'emoji-everywhere');
-        let state, text;
-        if (!running) {
-            state = 'error';
-            text = configured
-                ? 'Läuft nicht. Ein IBus-Neustart startet sie wieder.'
-                : 'Läuft nicht und ist nicht als Eingabequelle eingerichtet (install.sh ausführen).';
-        } else if (!active) {
-            state = 'warning';
-            text = 'Läuft, aber 🙂 ist nicht die aktive Eingabequelle. Umschalten mit Super+Leertaste.';
-        } else if (ibusEngine && ibusEngine !== 'emoji-everywhere') {
-            state = 'error';
-            text = `GNOME zeigt 🙂, IBus nutzt aber „${ibusEngine}“ – Vorschläge kommen so nicht an.`;
-        } else if (!settings.get_boolean('enabled')) {
-            state = 'warning';
-            text = 'Läuft, Vorschläge sind aber ausgeschaltet.';
-        } else {
-            state = 'success';
-            text = 'Läuft und ist aktiv.';
-        }
-        icon.icon_name = {success: 'emblem-ok-symbolic', warning: 'dialog-warning-symbolic',
-            error: 'dialog-error-symbolic'}[state];
-        for (const c of ['success', 'warning', 'error'])
-            icon.remove_css_class(c);
-        icon.add_css_class(state);
-        row.subtitle = text;
-        const mismatch = running && active && ibusEngine && ibusEngine !== 'emoji-everywhere';
-        restart.visible = (!running && configured) || mismatch;
-        restart.label = mismatch ? 'Reparieren' : 'IBus neu starten';
-        restart.tooltip_text = mismatch
-            ? 'Setzt Emoji Everywhere wieder als IBus-Engine'
-            : 'Startet IBus und damit die Engine neu';
-    };
-
-    // Welche Engine nutzt IBus wirklich? (GNOME kann sich da irren, z. B. nach dem Anmelden)
-    const ibus = IBus.Bus.new_async_client();
-    ibus.set_watch_ibus_signal(true);
-    const refreshEngine = () => {
-        ibus.get_global_engine_async(-1, null, (bus, res) => {
-            try {
-                ibusEngine = bus.get_global_engine_async_finish(res)?.get_name() ?? null;
-            } catch {
-                ibusEngine = null;
-            }
-            update();
-        });
-    };
-    const ibusIds = [
-        ibus.connect('connected', refreshEngine),
-        ibus.connect('global-engine-changed', (_b, name) => {
-            ibusEngine = name;
+    const stops = [
+        platform.engine.watch(isRunning => {
+            running = isRunning;
             update();
         }),
+        () => watcher.stop(),
     ];
-
-    const watchId = Gio.bus_watch_name(Gio.BusType.SESSION, DBUS_NAME, Gio.BusNameWatcherFlags.NONE,
-        () => {
-            running = true;
+    if (platform.inputSources) {
+        stops.push(platform.inputSources.watch(() => {
             update();
-        },
-        () => {
-            running = false;
-            update();
-        });
-    const ids = [
-        [sources, sources.connect('changed', () => {
-            update();
-            refreshEngine();
-        })],
-        [settings, settings.connect('changed::enabled', update)],
-    ];
-    if (ibus.is_connected())
-        refreshEngine();
-    page.connect('destroy', () => {
-        Gio.bus_unwatch_name(watchId);
-        ibusIds.forEach(id => ibus.disconnect(id));
-        ids.forEach(([obj, id]) => obj.disconnect(id));
-    });
+            watcher.refresh();
+        }));
+    }
+    const enabledId = settings.connect('changed::enabled', update);
+    stops.push(() => settings.disconnect(enabledId));
+    page.connect('destroy', () => stops.forEach(stop => stop()));
     update();
     return group;
 }
 
-function generalPage(window, settings) {
+function generalPage(window, settings, platform) {
     const page = new Adw.PreferencesPage({title: 'Allgemein', icon_name: 'face-smile-symbolic'});
-    page.add(statusGroup(page, settings));
+    page.add(statusGroup(page, settings, platform));
 
     // Vorschläge
     const g = new Adw.PreferencesGroup({
         title: 'Vorschläge',
         description: 'Tippe : und den Anfang eines Namens, z. B. :thu → 👍. ' +
             '↑/↓ wählen, Enter oder Tab übernehmen, Esc schließt. ' +
-            'Hautfarben: → öffnet sie (in der Leiste ohne Namen: ↑), ← bzw. ↓ geht zurück.',
+            'Varianten: → öffnet sie (in der Leiste ohne Namen: ↑), ← bzw. ↓ geht zurück.',
     });
     const enabled = new Adw.SwitchRow({
         title: 'Emoji-Vorschläge aktiv',
-        subtitle: 'Auch über die Schnelleinstellungen umschaltbar',
+        subtitle: platform.inputSources ? 'Auch über die Schnelleinstellungen umschaltbar' : '',
     });
     settings.bind('enabled', enabled, 'active', Gio.SettingsBindFlags.DEFAULT);
     g.add(enabled);
@@ -358,7 +230,7 @@ function generalPage(window, settings) {
 
     const hint = new Adw.SwitchRow({
         title: 'Hinweiszeile anzeigen',
-        subtitle: '„← zurück“ oben im Popup, solange die Hautfarben eines Emoji offen sind. Emoji mit Hautfarben sind in der Liste mit › markiert.',
+        subtitle: '„← zurück“ oben im Popup, solange die Varianten eines Emoji offen sind. Emoji mit Varianten sind in der Liste mit › markiert.',
     });
     settings.bind('show-hint', hint, 'active', Gio.SettingsBindFlags.DEFAULT);
     look.add(hint);
@@ -371,18 +243,19 @@ function generalPage(window, settings) {
             'Discord-Kurzcodes wie :joy: funktionieren immer.',
     });
     lg.set_header_suffix(iconButton('list-add-symbolic', 'Sprache hinzufügen', () => {
-        const current = new Set(settings.get_strv('languages'));
-        const items = availableLanguages().filter(c => !current.has(c))
-            .map(c => ({id: c, title: languageName(c), subtitle: c}));
+        const current = settings.get_strv('languages');
+        const items = core.sortByLanguageName(platform.dictionaries.languageCodes())
+            .filter(c => !current.includes(c))
+            .map(c => ({id: c, title: core.languageName(c), subtitle: c}));
         choose(window, 'Sprache hinzufügen', items,
-            it => settings.set_strv('languages', [...settings.get_strv('languages'), it.id]));
+            it => settings.set_strv('languages', core.added(settings.get_strv('languages'), it.id)));
     }));
     dynamicRows(page, lg, settings, 'languages', () => {
         const langs = settings.get_strv('languages');
         return langs.map(code => {
-            const row = new Adw.ActionRow({title: languageName(code), subtitle: code, use_markup: false});
+            const row = new Adw.ActionRow({title: core.languageName(code), subtitle: code, use_markup: false});
             const rm = iconButton('user-trash-symbolic', 'Entfernen', () =>
-                settings.set_strv('languages', settings.get_strv('languages').filter(c => c !== code)));
+                settings.set_strv('languages', core.removed(settings.get_strv('languages'), code)));
             rm.sensitive = langs.length > 1;
             row.add_suffix(rm);
             return row;
@@ -391,8 +264,6 @@ function generalPage(window, settings) {
     page.add(lg);
     return page;
 }
-
-const CODE_RE = /^[\p{L}\p{N}_+-]+$/u;  // wie in der Engine: Buchstaben, Ziffern, _ + -
 
 function getCodes(settings) {
     return settings.get_value('custom-codes').deepUnpack();
@@ -423,11 +294,9 @@ function editCode(window, settings, oldCode = null) {
     dialog.set_close_response('cancel');
 
     const validate = () => {
-        const c = code.text.trim().toLowerCase().replace(/^:+|:+$/g, '');
-        const ok = CODE_RE.test(c) && text.text.trim() !== '' &&
-            (c === oldCode || !(c in codes));
-        dialog.set_response_enabled('save', ok);
-        if (c && !CODE_RE.test(c))
+        const c = core.normalizeCode(code.text);
+        dialog.set_response_enabled('save', core.canSaveCode({code: c, text: text.text, codes, oldCode}));
+        if (c && !core.isValidCode(c))
             code.add_css_class('error');
         else
             code.remove_css_class('error');
@@ -438,14 +307,8 @@ function editCode(window, settings, oldCode = null) {
     validate();
 
     dialog.connect('response', (_d, r) => {
-        if (r !== 'save')
-            return;
-        const c = validate();
-        const next = getCodes(settings);
-        if (oldCode)
-            delete next[oldCode];
-        next[c] = text.text.trim();
-        setCodes(settings, next);
+        if (r === 'save')
+            setCodes(settings, core.withCode(getCodes(settings), {code: validate(), text: text.text, oldCode}));
     });
     dialog.present(window);
 }
@@ -474,11 +337,8 @@ function codesPage(window, settings) {
             const row = new Adw.ActionRow({title: `:${c}`, subtitle: codes[c], use_markup: false});
             row.add_suffix(iconButton('document-edit-symbolic', 'Bearbeiten',
                 () => editCode(window, settings, c)));
-            row.add_suffix(iconButton('user-trash-symbolic', 'Entfernen', () => {
-                const next = getCodes(settings);
-                delete next[c];
-                setCodes(settings, next);
-            }));
+            row.add_suffix(iconButton('user-trash-symbolic', 'Entfernen',
+                () => setCodes(settings, core.withoutCode(getCodes(settings), c))));
             return row;
         });
     });
@@ -486,36 +346,34 @@ function codesPage(window, settings) {
     return page;
 }
 
-function appsPage(window, settings) {
+function appsPage(window, settings, platform) {
     const page = new Adw.PreferencesPage({title: 'Apps', icon_name: 'view-app-grid-symbolic'});
 
     const g = new Adw.PreferencesGroup({
         title: 'Ausnahmen',
-        description: 'In diesen Apps bleibt Emoji Everywhere still. Die gerade aktive App ' +
-            'kannst du auch direkt in den Schnelleinstellungen (Emoji ▸) ausnehmen.',
+        description: 'In diesen Apps bleibt Emoji Everywhere still.' + (platform.inputSources
+            ? ' Die gerade aktive App kannst du auch direkt in den Schnelleinstellungen (Emoji ▸) ausnehmen.'
+            : ' Wirkt nur, wenn der Desktop der Engine die aktive App meldet (unter GNOME die Extension).'),
     });
     g.set_header_suffix(iconButton('list-add-symbolic', 'App hinzufügen', () => {
-        const current = new Set(settings.get_strv('excluded-apps'));
-        const items = Gio.AppInfo.get_all()
-            .filter(a => a.should_show() && a.get_id() && !current.has(a.get_id()))
-            .map(a => ({id: a.get_id(), title: a.get_display_name(), subtitle: a.get_id(), gicon: a.get_icon()}))
+        const current = settings.get_strv('excluded-apps');
+        const items = platform.apps.list()
+            .filter(a => !current.includes(a.id))
+            .map(a => ({...a, subtitle: a.id}))
             .sort((a, b) => a.title.localeCompare(b.title, 'de'));
         choose(window, 'App ausnehmen', items,
-            it => settings.set_strv('excluded-apps', [...settings.get_strv('excluded-apps'), it.id]));
+            it => settings.set_strv('excluded-apps', core.added(settings.get_strv('excluded-apps'), it.id)));
     }));
     dynamicRows(page, g, settings, 'excluded-apps', () => {
         const ids = settings.get_strv('excluded-apps');
         if (!ids.length)
             return [new Adw.ActionRow({title: 'Keine Ausnahmen', css_classes: ['dim-label']})];
         return ids.map(id => {
-            const info = appInfo(id);
-            const row = new Adw.ActionRow({title: info?.get_display_name() ?? id, subtitle: id, use_markup: false});
-            row.add_prefix(new Gtk.Image({
-                gicon: info?.get_icon() ?? Gio.ThemedIcon.new('application-x-executable'),
-                pixel_size: 32,
-            }));
+            const info = platform.apps.info(id);
+            const row = new Adw.ActionRow({title: info?.title ?? id, subtitle: id, use_markup: false});
+            row.add_prefix(new Gtk.Image({gicon: info?.gicon ?? platform.apps.fallbackIcon(), pixel_size: 32}));
             row.add_suffix(iconButton('user-trash-symbolic', 'Entfernen', () =>
-                settings.set_strv('excluded-apps', settings.get_strv('excluded-apps').filter(a => a !== id))));
+                settings.set_strv('excluded-apps', core.removed(settings.get_strv('excluded-apps'), id))));
             return row;
         });
     });
@@ -533,13 +391,13 @@ function appsPage(window, settings) {
     return page;
 }
 
-function learnedPage(window) {
+function learnedPage(window, platform) {
     const page = new Adw.PreferencesPage({title: 'Gelernt', icon_name: 'starred-symbolic'});
     const g = new Adw.PreferencesGroup({
         title: 'Häufig benutzt',
         description: 'Was du oft wählst, steht in den Vorschlägen weiter oben, auch vor ' +
-            'besser passenden Namen. Gewichte halbieren sich nach 14 Tagen ohne Benutzung. ' +
-            'Du kannst sie hier anpassen; 0 oder 🗑 entfernt ein Emoji.',
+            `besser passenden Namen. Gewichte halbieren sich nach ${core.HALF_LIFE_DAYS} Tagen ` +
+            'ohne Benutzung. Du kannst sie hier anpassen; 0 oder 🗑 entfernt ein Emoji.',
     });
     page.add(g);
 
@@ -548,7 +406,7 @@ function learnedPage(window) {
     const refresh = () => {
         rows.forEach(r => g.remove(r));
         rows = [];
-        const {live, items} = loadUsage();
+        const {live, items} = loadUsage(platform);
         if (!live) {
             rows.push(new Adw.ActionRow({
                 title: 'Engine läuft gerade nicht',
@@ -567,10 +425,10 @@ function learnedPage(window) {
             row.add_prefix(new Gtk.Label({label: emoji, css_classes: ['title-2'], width_chars: 2}));
             row.connect('notify::value', () => {
                 if (!updating)
-                    setWeight(emoji, row.value);
+                    setWeight(platform, emoji, row.value);
             });
             row.add_suffix(iconButton('user-trash-symbolic', 'Vergessen', () => {
-                setWeight(emoji, 0);
+                setWeight(platform, emoji, 0);
                 refresh();
             }));
             rows.push(row);
@@ -593,7 +451,7 @@ function learnedPage(window) {
         ask.set_response_appearance('reset', Adw.ResponseAppearance.DESTRUCTIVE);
         ask.connect('response', (_d, r) => {
             if (r === 'reset') {
-                resetUsage();
+                resetUsage(platform);
                 refresh();
             }
         });
@@ -608,11 +466,12 @@ function learnedPage(window) {
     return page;
 }
 
-export function buildPreferences(window, settings) {
+/** window: Adw.PreferencesWindow, settings: Gio.Settings, platform: siehe platform.js */
+export function buildPreferences(window, settings, platform = createPlatform()) {
     window.set_default_size(640, 760);
     window.search_enabled = true;
-    window.add(generalPage(window, settings));
+    window.add(generalPage(window, settings, platform));
     window.add(codesPage(window, settings));
-    window.add(appsPage(window, settings));
-    window.add(learnedPage(window));
+    window.add(appsPage(window, settings, platform));
+    window.add(learnedPage(window, platform));
 }

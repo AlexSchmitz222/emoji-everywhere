@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Entfernt Emoji Everywhere wieder (Engine + Extension).
+# Entfernt Emoji Everywhere wieder (Engine, Einstellungs-App, GNOME-Extension).
 # Einstellungen (dconf) und Gelerntes (~/.local/share/emoji-everywhere) bleiben.
 set -euo pipefail
 
@@ -21,9 +21,12 @@ PY
   gsettings set "$1" "$2" "$new"
 }
 
-remove_from org.gnome.desktop.input-sources sources "('ibus', 'emoji-everywhere')"
-gnome-extensions disable "$UUID" 2>/dev/null || remove_from org.gnome.shell enabled-extensions "'$UUID'"
-[ -L "$EXT_LINK" ] && rm "$EXT_LINK"
+if [[ ":${XDG_CURRENT_DESKTOP:-}:" == *:GNOME:* ]]; then
+  remove_from org.gnome.desktop.input-sources sources "('ibus', 'emoji-everywhere')"
+  gnome-extensions disable "$UUID" 2>/dev/null || remove_from org.gnome.shell enabled-extensions "'$UUID'"
+fi
+if [ -L "$EXT_LINK" ]; then rm "$EXT_LINK"; fi
+rm -f "$HOME/.local/share/applications/io.github.EmojiEverywhere.Settings.desktop"
 
 sudo rm -f /usr/share/ibus/component/emoji-everywhere.xml
 ibus write-cache || true

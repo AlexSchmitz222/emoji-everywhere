@@ -1,8 +1,7 @@
 # Emoji Everywhere 🙂
 
 `:name` tippen und am Cursor geht ein Popup mit passenden Emoji auf, wie in Discord oder WhatsApp.
-Das funktioniert in allen Apps, die IBus nutzen (GNOME unter Wayland).
-
+Das funktioniert in allen Apps, die IBus nutzen. Gebaut und getestet ist es unter GNOME (Wayland); die Engine und die Einstellungs-App laufen auch unter KDE Plasma, siehe [Andere Desktops](#andere-desktops-kde-plasma).
 
 | Taste | Wirkung |
 |---|---|
@@ -14,7 +13,7 @@ Das funktioniert in allen Apps, die IBus nutzen (GNOME unter Wayland).
 | Leertaste, Satzzeichen | Wort beenden, der Text bleibt stehen |
 | `:joy:` | wird direkt ersetzt |
 
-**Wieder öffnen:** Wie bei Discord geht das Popup wieder auf, sobald der Cursor am Ende eines `:wort` steht, egal ob per Backspace, Pfeiltasten oder Klick. Beim Auswählen wird `:wort` ersetzt.
+**Wieder öffnen:** Gehst du per Backspace, Entf, Pfeiltasten, Pos1 oder Ende an das Ende eines `:wort`, geht das Popup wieder auf. Beim Auswählen wird `:wort` ersetzt. Beim Öffnen einer Datei, nach einem Klick oder Einfügen bleibt es zu.
 Das funktioniert in Apps, die IBus den Text um den Cursor mitteilen. Das tun die meisten GTK-, Qt- und Wayland-Apps.
 
 - **Kein Ärger mit normalem Text:** Nach Buchstaben und Ziffern löst `:` nichts aus, also bleiben `12:30`, `http://` und `Hinweis:` unverändert.
@@ -32,13 +31,12 @@ Das funktioniert in Apps, die IBus den Text um den Cursor mitteilen. Das tun die
 ./uninstall.sh
 ```
 
-Danach wählst du oben rechts die Eingabequelle 🙂 (oder wechselst mit Super+Leertaste).
-Die Shell-Extension lädt GNOME unter Wayland erst nach dem nächsten Ab- und Anmelden.
+Das Skript erkennt den Desktop. Unter GNOME richtet es zusätzlich die Shell-Extension und die Eingabequelle ein. Danach wählst du oben rechts die Eingabequelle 🙂 (oder wechselst mit Super+Leertaste). Die Extension lädt GNOME unter Wayland erst nach dem nächsten Ab- und Anmelden.
 
 ## Shell-Extension und Einstellungen
 
 - **Schnelleinstellungen:** ein Schalter „Emoji“. Im Menü kannst du die gerade aktive App mit einem Klick ausnehmen.
-- **Einstellungen** (`gnome-extensions prefs emoji-everywhere@alexschmitz222.github.io`):
+- **Einstellungen** (`gnome-extensions prefs emoji-everywhere@alexschmitz222.github.io` oder „Emoji Everywhere“ im App-Menü):
   - *Allgemein:* Engine-Status, an/aus, Popup ab wie vielen Zeichen, Tippfehler-Toleranz, Emoticons, Namen anzeigen oder nur Emoji (waagerecht), Sprachen
   - *Kürzel:* eigene Kurzcodes und Textbausteine
   - *Apps:* Ausnahmen pro App
@@ -47,6 +45,21 @@ Die Shell-Extension lädt GNOME unter Wayland erst nach dem nächsten Ab- und An
 Alle Änderungen wirken sofort, ein Neustart ist nicht nötig.
 
 <p align="center"><img src="docs/settings.png" width="480" alt="Einstellungsfenster: Engine-Status, Vorschläge, Anzeige und Sprachen"></p>
+
+## Andere Desktops (KDE Plasma)
+
+Engine und Logik sind desktop-neutral: IBus gibt es auch unter KDE Plasma, und die Einstellungen laufen als eigene App (`emoji-everywhere-settings`, nach der Installation „Emoji Everywhere“ im App-Menü).
+
+`./install.sh` richtet unter KDE die Engine und die Einstellungs-App ein. Einmalig von Hand:
+1. Systemeinstellungen → Tastatur → Virtuelle Tastatur → **IBus Wayland** (unter X11: IBus als Eingabemethode).
+2. Emoji Everywhere als IBus-Eingabemethode hinzufügen: `ibus-setup` → Eingabemethode → Hinzufügen, oder direkt `ibus engine emoji-everywhere`.
+
+Ohne GNOME-Extension fehlen derzeit:
+- Ausnahmen pro App, weil der Desktop der Engine die aktive App nicht meldet
+- der Schnellschalter
+- die Selbstreparatur der Eingabequelle
+
+Ein KDE-Frontend (z. B. ein KWin-Skript oder Plasma-Widget) bräuchte dafür nur die Funktionen aus `extension/lib/core.js` und die D-Bus-Methode `SetFocusedApp` der Engine. Getestet ist KDE bisher nicht.
 
 ## Bekannte Grenzen
 
@@ -61,9 +74,12 @@ Abhilfe: die Version aus dem Paket-Repository nutzen und mit `--enable-wayland-i
 engine.py           IBus-Engine (Python): Tasten, Popup, Einstellungen, D-Bus-Schnittstelle
 composer.py         Tipp-Logik, Suche, Fuzzy, Frecency – ohne IBus-Abhängigkeit
 emojidb.py          Emoji-Daten: data/shortcodes.json + /usr/share/ibus/dicts/emoji-*.dict
-extension/          GNOME-Shell-Extension (GNOME 50)
-  extension.js        Fokus-App → Engine (D-Bus), Schnelleinstellungen
-  lib/prefsUi.js      Einstellungsfenster
+emoji-everywhere-settings  Einstellungs-App ohne GNOME Shell (z. B. für KDE)
+extension/          GNOME-Shell-Extension (GNOME 50) und gemeinsame Einstellungs-Teile
+  lib/core.js         desktop-neutraler Kern: Entscheidungen und Regeln, ohne Desktop-Importe
+  lib/platform.js     Adapter: D-Bus zur Engine, Dateien, IBus, Apps, Eingabequellen (GNOME-Teil abgegrenzt)
+  lib/prefsUi.js      Einstellungsfenster (GTK/libadwaita), nutzt nur core + platform
+  extension.js        GNOME-Frontend: Fokus-App → Engine, Schnelleinstellungen, Selbstreparatur
   schemas/            GSettings-Schema, auch von der Engine gelesen
 tests/
 ```
@@ -76,7 +92,8 @@ Engine-Log (nur Start und Fehler, keine Tastendrücke): `~/.cache/emoji-everywhe
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests
+python3 -m unittest discover -s tests          # Engine-Logik
+node --test tests/                             # desktop-neutraler Kern (extension/lib/core.js)
 GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR=extension/schemas gjs -m tests/prefs_smoke.js
 ```
 

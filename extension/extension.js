@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Shell-Teil von Emoji Everywhere:
-//  * meldet der IBus-Engine per D-Bus, welche App den Fokus hat
-//    (unter Wayland weiß die Engine das selbst nicht) -> Ausnahmen pro App
-//  * Schalter in den Schnelleinstellungen, mit Menü:
-//    "In <App> ausschalten" und "Einstellungen"
+// GNOME-Shell-Frontend von Emoji Everywhere. Hier steht nur, was wirklich GNOME
+// Shell ist (Fenster-/Tastaturfokus, Schnelleinstellungen, Eingabequellen-Manager).
+// Entscheidungen kommen aus lib/core.js; ein anderer Desktop (z. B. KDE) bräuchte
+// nur ein eigenes Frontend, das dieselben Funktionen aufruft und der Engine über
+// D-Bus (io.github.EmojiEverywhere.SetFocusedApp) die aktive App meldet.
+//  * meldet der IBus-Engine, welche App den Fokus hat -> Ausnahmen pro App
+//  * Schalter in den Schnelleinstellungen, mit Menü "In <App> aktiv" / "Einstellungen"
+//  * repariert die Eingabequelle, wenn GNOME still auf xkb:us::eng zurückfällt
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Clutter from 'gi://Clutter';
@@ -18,15 +21,9 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 
-const DBUS_NAME = 'io.github.EmojiEverywhere';
-const DBUS_PATH = '/io/github/EmojiEverywhere';
-const DBUS_IFACE = 'io.github.EmojiEverywhere';
+import * as core from './lib/core.js';
+
 const ICON = 'face-smile-symbolic';
-const ENGINE = 'emoji-everywhere';
-const MAX_RESTARTS_PER_MIN = 3;
-// Eingabefelder der Shell selbst (Suche, Alt+F2): die Shell fängt dort ↓, Tab und
-// Enter ab, bevor IBus sie sieht - das Popup wäre nicht bedienbar, also aus.
-const SHELL_ENTRY = ':shell-entry';
 
 const EmojiToggle = GObject.registerClass(
 class EmojiToggle extends QuickMenuToggle {
@@ -72,11 +69,9 @@ class EmojiToggle extends QuickMenuToggle {
         const app = this._ext.focusedApp;
         if (!app)
             return;
-        const id = app.get_id();
-        const list = this._settings.get_strv('excluded-apps').filter(a => a !== id);
-        if (excluded)
-            list.push(id);
-        this._settings.set_strv('excluded-apps', list);
+        const list = this._settings.get_strv('excluded-apps');
+        this._settings.set_strv('excluded-apps',
+            excluded ? core.added(list, app.get_id()) : core.removed(list, app.get_id()));
     }
 
     destroy() {
@@ -111,7 +106,7 @@ export default class EmojiEverywhereExtension extends Extension {
         this._engineRunning = false;
         this._restarts = [];
         this._timeoutId = 0;
-        this._watchId = Gio.bus_watch_name(Gio.BusType.SESSION, DBUS_NAME,
+        this._watchId = Gio.bus_watch_name(Gio.BusType.SESSION, core.DBUS.name,
             Gio.BusNameWatcherFlags.NONE,
             () => {
                 this._engineRunning = true;
@@ -131,7 +126,7 @@ export default class EmojiEverywhereExtension extends Extension {
         this._ibusIds = [
             this._ibus.connect('connected', () => this._scheduleCheck(2)),
             this._ibus.connect('global-engine-changed', (_bus, name) => {
-                if (name !== ENGINE)
+                if (name !== core.ENGINE_ID)
                     this._scheduleCheck(2);
             }),
         ];
@@ -170,7 +165,8 @@ export default class EmojiEverywhereExtension extends Extension {
 
     _onKeyFocus() {
         // Shell-Textfeld (St.Entry -> Clutter.Text) hat die Tastatur? App-Fenster
-        // haben in der Stage keinen Clutter.Text als Fokus.
+        // haben in der Stage keinen Clutter.Text als Fokus. Dort fängt die Shell
+        // ↓, Tab und Enter selbst ab - das Popup wäre nicht bedienbar.
         const inEntry = global.stage.key_focus instanceof Clutter.Text;
         if (inEntry !== this._inShellEntry) {
             this._inShellEntry = inEntry;
@@ -179,7 +175,7 @@ export default class EmojiEverywhereExtension extends Extension {
     }
 
     _sendFocus() {
-        this._send(this._inShellEntry ? SHELL_ENTRY : this._appId);
+        this._send(core.focusReport({inShellEntry: this._inShellEntry, appId: this._appId}));
     }
 
     _scheduleCheck(seconds) {
@@ -204,36 +200,37 @@ export default class EmojiEverywhereExtension extends Extension {
             } catch {
                 // IBus (noch) nicht erreichbar
             }
-            if (!this._ibus || !this._isOurSourceActive())
-                return;  // inzwischen deaktiviert oder Quelle gewechselt
-            if (this._engineRunning && name === ENGINE)
-                return;  // alles in Ordnung
-            this._reactivate(this._engineRunning
-                ? `IBus nutzt ${name ?? '?'} statt ${ENGINE}`
-                : 'Engine läuft nicht');
+            if (!this._ibus)
+                return;  // inzwischen deaktiviert
+            const reason = core.reactivationReason({
+                ourSourceActive: this._isOurSourceActive(),
+                engineRunning: this._engineRunning,
+                globalEngine: name,
+            });
+            if (reason)
+                this._reactivate(reason);
         });
     }
 
     _isOurSourceActive() {
         const src = getInputSourceManager()?.currentSource;
-        return src?.type === 'ibus' && src.id === ENGINE;
+        return src?.type === 'ibus' && src.id === core.ENGINE_ID;
     }
 
     _reactivate(reason) {
-        const now = GLib.get_monotonic_time();
-        this._restarts = this._restarts.filter(t => now - t < 60 * 1e6);
-        if (this._restarts.length >= MAX_RESTARTS_PER_MIN) {
-            console.warn(`emoji-everywhere: ${reason}, gebe nach ${MAX_RESTARTS_PER_MIN} Versuchen auf ` +
-                '(siehe ~/.cache/emoji-everywhere/engine.log)');
+        const {allowed, restarts} = core.allowRestart(this._restarts, GLib.get_monotonic_time());
+        this._restarts = restarts;
+        if (!allowed) {
+            console.warn(`emoji-everywhere: ${reason}, gebe nach ${core.MAX_RESTARTS_PER_MIN} Versuchen ` +
+                'pro Minute auf (siehe ~/.cache/emoji-everywhere/engine.log)');
             return;
         }
-        this._restarts.push(now);
         console.log(`emoji-everywhere: ${reason}, aktiviere Eingabequelle neu`);
         getInputSourceManager().currentSource.activate(false);
     }
 
     _send(appId) {
-        Gio.DBus.session.call(DBUS_NAME, DBUS_PATH, DBUS_IFACE, 'SetFocusedApp',
+        Gio.DBus.session.call(core.DBUS.name, core.DBUS.path, core.DBUS.iface, 'SetFocusedApp',
             new GLib.Variant('(s)', [appId]), null, Gio.DBusCallFlags.NO_AUTO_START,
             500, null, (conn, res) => {
                 try {
