@@ -74,7 +74,8 @@ Die Logik ist vom Desktop getrennt: Die Engine ist reines IBus/Python, und die E
 Die Engine bietet auf dem Session-Bus `io.github.EmojiEverywhere` folgende Methoden an:
 `SetFocusedApp(s)`, `GetUsage() → s`, `SetWeight(s, d)` und `ResetUsage()`.
 
-Engine-Log (nur Start und Fehler, keine Tastendrücke): `~/.cache/emoji-everywhere/engine.log`
+Engine-Log (nur Start und Fehler, keine Tastendrücke): `~/.cache/emoji-everywhere/engine.log`. Es rotiert bei 256 KB, höchstens zwei alte Dateien bleiben (`engine.log.1`, `.2`).
+Abstürze der Engine (z. B. Segfaults in GLib) landen mit Python-Stack in `~/.cache/emoji-everywhere/crash.log`.
 
 ## Tests
 

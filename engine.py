@@ -9,6 +9,7 @@ App gerade den Fokus hat; unter Wayland weiß die Engine das selbst nicht.
 import faulthandler
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import re
 import sys
@@ -59,17 +60,38 @@ DATA_DIR = os.path.join(os.environ.get('XDG_DATA_HOME', os.path.expanduser('~/.l
 USAGE = os.path.join(DATA_DIR, 'usage.json')
 VARIANTS = os.path.join(DATA_DIR, 'variants.json')  # zuletzt gewählte Hautfarbe je Emoji
 LOG_FILE = os.path.join(emojidb.CACHE_DIR, 'engine.log')
+CRASH_LOG = os.path.join(emojidb.CACHE_DIR, 'crash.log')
+LOG_MAX_BYTES = 256 * 1024
+LOG_BACKUPS = 2  # engine.log.1, engine.log.2
 
-# Nur Start/Fehler, niemals getippte Zeichen
-os.makedirs(emojidb.CACHE_DIR, exist_ok=True)
-logging.basicConfig(filename=LOG_FILE, level=logging.INFO,
-                    format='%(asctime)s %(levelname)s %(message)s')
-log = logging.getLogger('emoji-everywhere')
 
-# Abstürze in C-Code (Segfault in GLib o. ä.) erscheinen sonst nirgends:
-# faulthandler schreibt dann wenigstens den Python-Stack ins Log.
-_crash_log = open(LOG_FILE, 'a', buffering=1)  # noqa: SIM115 (muss offen bleiben)
-faulthandler.enable(file=_crash_log, all_threads=True)
+def setup_logging():
+    """Nur Start/Fehler, niemals getippte Zeichen. engine.log rotiert, damit es
+    nicht endlos wächst (höchstens ~3 x 256 KB)."""
+    os.makedirs(emojidb.CACHE_DIR, exist_ok=True)
+    handler = RotatingFileHandler(LOG_FILE, maxBytes=LOG_MAX_BYTES,
+                                  backupCount=LOG_BACKUPS, encoding='utf-8')
+    handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
+    logger = logging.getLogger('emoji-everywhere')
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    logger.propagate = False
+
+    # Abstürze in C-Code (Segfault in GLib o. ä.) erscheinen sonst nirgends:
+    # faulthandler schreibt dann den Python-Stack. Eigene Datei, weil faulthandler
+    # einen dauerhaft offenen Dateizugriff braucht - bei engine.log würde er nach
+    # einer Rotation unbemerkt in die umbenannte alte Datei schreiben. Wird nur
+    # bei Abstürzen beschrieben; zu groß geworden -> beim Start neu anfangen.
+    try:
+        too_big = os.path.getsize(CRASH_LOG) > LOG_MAX_BYTES
+    except OSError:
+        too_big = False
+    crash = open(CRASH_LOG, 'w' if too_big else 'a', buffering=1)  # noqa: SIM115 (bleibt offen)
+    faulthandler.enable(file=crash, all_threads=True)
+    return logger, crash
+
+
+log, _crash_log = setup_logging()
 
 
 def read_json(path, default):
