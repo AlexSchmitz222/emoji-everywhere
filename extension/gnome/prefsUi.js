@@ -9,7 +9,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 
-import * as core from './core.js';
+import * as core from '../core/logic.js';
 import {createPlatform} from './platform.js';
 
 // ---------------------------------------------------------------- Bausteine
@@ -465,8 +465,8 @@ function learnedPage(window, platform) {
     return page;
 }
 
-/** window: Adw.PreferencesWindow, settings: Gio.Settings, platform: siehe platform.js */
-export function buildPreferences(window, settings, platform = createPlatform()) {
+/** window: Adw.PreferencesWindow, settings: Gio.Settings, ext: ExtensionPreferences (unused so far), platform: siehe platform.js */
+export function buildPreferences(window, settings, _ext, platform = createPlatform()) {
     window.set_default_size(640, 760);
     window.search_enabled = true;
     window.add(generalPage(window, settings, platform));

@@ -32,31 +32,27 @@ Extension und IBus-Engine stecken zusammen in einer ZIP. Installiert wird nach
 **Aus der Release-ZIP** (fertige Stände liegen in [releases/](releases/)):
 
 ```bash
-gnome-extensions install --force releases/emoji-everywhere@alexschmitz222.github.io-v2.shell-extension.zip
+gnome-extensions install --force releases/emoji-everywhere@alexschmitz222.github.io-v2.0.1.shell-extension.zip
 bash ~/.local/share/gnome-shell/extensions/emoji-everywhere@alexschmitz222.github.io/setup-engine.sh
 ```
 
 `setup-engine.sh` meldet die Engine bei IBus an (braucht `sudo` für `/usr/share/ibus/component/`), schaltet die Extension ein und fügt die Eingabequelle 🙂 hinzu.
-Alternativ geht `./install.sh releases/<datei>.zip`, das erledigt beide Schritte.
 
-**Aus dem Repo** (aktuellen Stand packen und installieren):
+**Aus dem Repo** (testet, packt, installiert und ruft `setup-engine.sh` auf):
 
 ```bash
-./install.sh
-./uninstall.sh   # Einstellungen und Gelerntes bleiben erhalten
+tools/build.sh install
 ```
 
 Danach wählst du oben rechts die Eingabequelle 🙂 (oder wechselst mit Super+Leertaste).
 Die Shell-Extension lädt GNOME unter Wayland erst nach dem nächsten Ab- und Anmelden. Falls sie danach nicht aktiv ist: `gnome-extensions enable emoji-everywhere@alexschmitz222.github.io`.
 
-**Bauen und Releases:**
+**Entfernen** (Einstellungen und Gelerntes bleiben erhalten):
 
 ```bash
-./build.sh           # → build/<uuid>.shell-extension.zip
-./build.sh release   # → releases/<uuid>-v<version>.shell-extension.zip
+bash ~/.local/share/gnome-shell/extensions/emoji-everywhere@alexschmitz222.github.io/setup-engine.sh --remove
+gnome-extensions uninstall emoji-everywhere@alexschmitz222.github.io
 ```
-
-Für ein neues Release zuerst `version` in `extension/metadata.json` hochzählen. Eine vorhandene Release-ZIP wird nie überschrieben.
 
 ## Shell-Extension und Einstellungen
 
@@ -81,22 +77,24 @@ Abhilfe: die Version aus dem Paket-Repository nutzen und mit `--enable-wayland-i
 ## Aufbau
 
 ```
-engine.py           IBus-Engine (Python): Tasten, Popup, Einstellungen, D-Bus-Schnittstelle
-composer.py         Tipp-Logik, Suche, Fuzzy, Frecency – ohne IBus-Abhängigkeit
-emojidb.py          Emoji-Daten: data/shortcodes.json + /usr/share/ibus/dicts/emoji-*.dict
-extension/          GNOME-Shell-Extension (GNOME 50)
-  lib/core.js         desktop-neutraler Kern: Entscheidungen und Regeln, ohne Desktop-Importe
-  lib/platform.js     Adapter: D-Bus zur Engine, Dateien, IBus, Apps, Eingabequellen (GNOME-Teil abgegrenzt)
-  lib/prefsUi.js      Einstellungsfenster (GTK/libadwaita), nutzt nur core + platform
-  extension.js        GNOME-Frontend: Fokus-App → Engine, Schnelleinstellungen, Selbstreparatur
-  schemas/            GSettings-Schema, auch von der Engine gelesen
-setup-engine.sh     meldet die mitgelieferte Engine bei IBus an (liegt in der ZIP)
-build.sh            packt Extension + Engine (gnome-extensions pack), Modus release
-install.sh          packt bzw. nimmt eine ZIP, installiert sie und ruft setup-engine.sh auf
-tests/
+extension/              genau das, was in die ZIP kommt (GNOME 50)
+  extension.js          GNOME-Frontend: Fokus-App → Engine, Schnelleinstellungen, Selbstreparatur
+  prefs.js              Einstieg fürs Einstellungsfenster (Inhalt in gnome/prefsUi.js)
+  core/logic.js         desktop-neutraler Kern: Entscheidungen und Regeln, ohne Desktop-Importe
+  gnome/platform.js     Adapter: D-Bus zur Engine, Dateien, IBus, Apps, Eingabequellen
+  gnome/prefsUi.js      Einstellungsfenster (GTK/libadwaita), nutzt nur core + platform
+  schemas/              GSettings-Schema, auch von der Engine gelesen
+  engine/engine.py      IBus-Engine (Python): Tasten, Popup, Einstellungen, D-Bus-Schnittstelle
+  engine/composer.py    Tipp-Logik, Suche, Fuzzy, Frecency – ohne IBus-Abhängigkeit
+  engine/emojidb.py     Emoji-Daten: data/shortcodes.json + /usr/share/ibus/dicts/emoji-*.dict
+  engine/data/          Kurzcodes aus Emojibase
+  setup-engine.sh       meldet die mitgelieferte Engine bei IBus an (--remove: ab)
+tests/                  node (Kern), Python (Engine), gnome/ für gjs (Einstellungen)
+tools/build.sh          bauen, testen, packen, installieren, Release (siehe unten)
+tools/i18n.py           Übersetzungen (noch keine, siehe CLAUDE.md)
 ```
 
-Die Logik ist vom Desktop getrennt: Die Engine ist reines IBus/Python, und die Extension trennt den Kern (`core.js`, ohne Desktop-Importe, mit node getestet) vom Adapter (`platform.js`) und vom GNOME-Frontend. Für einen anderen Desktop müssten nur Adapter und Oberfläche ersetzt werden.
+Die Logik ist vom Desktop getrennt: Die Engine ist reines IBus/Python, und die Extension trennt den Kern (`core/logic.js`, ohne Desktop-Importe, mit node getestet) vom Adapter (`gnome/platform.js`) und vom GNOME-Frontend. Für einen anderen Desktop müssten nur Adapter und Oberfläche ersetzt werden.
 
 Die Engine bietet auf dem Session-Bus `io.github.EmojiEverywhere` folgende Methoden an:
 `SetFocusedApp(s)`, `GetUsage() → s`, `SetWeight(s, d)` und `ResetUsage()`.
@@ -104,19 +102,26 @@ Die Engine bietet auf dem Session-Bus `io.github.EmojiEverywhere` folgende Metho
 Engine-Log (nur Start und Fehler, keine Tastendrücke): `~/.cache/emoji-everywhere/engine.log`. Es rotiert bei 256 KB, höchstens zwei alte Dateien bleiben (`engine.log.1`, `.2`).
 Abstürze der Engine (z. B. Segfaults in GLib) landen mit Python-Stack in `~/.cache/emoji-everywhere/crash.log`.
 
-## Tests
+## Entwickeln, Tests, Releases
 
 ```bash
-python3 -m unittest discover -s tests          # Engine-Logik
-node --test tests/                             # desktop-neutraler Kern (extension/lib/core.js)
-GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR=extension/schemas gjs -m tests/prefs_smoke.js
+tools/build.sh           # Schema im Repo kompilieren
+tools/build.sh test      # node (Kern), ESLint, Python (Engine), gjs (Einstellungen)
+tools/build.sh pack      # dist/<uuid>.shell-extension.zip, Inhalt wird geprüft
+tools/build.sh install   # test + pack + installieren + setup-engine.sh
+tools/build.sh release   # test + pack + releases/<uuid>-v<version>.shell-extension.zip
 ```
 
-`data/shortcodes.json` neu erzeugen: Emojibase-Dateien herunterladen (siehe `generate_shortcodes` in [emojidb.py](emojidb.py)), dann `python3 emojidb.py --shortcodes <ordner>` ausführen.
+Die Tests brauchen einmal `npm install` (nur zum Entwickeln). Für ein Release `version-name` in
+`extension/metadata.json` hochzählen, in `CHANGELOG.md` einen Abschnitt anlegen, dann
+`tools/build.sh release`, als `Release <version>` committen und `v<version>` taggen. Eine
+vorhandene Release-ZIP wird nie überschrieben.
+
+`data/shortcodes.json` neu erzeugen: Emojibase-Dateien herunterladen (siehe `generate_shortcodes` in [emojidb.py](extension/engine/emojidb.py)), dann `python3 extension/engine/emojidb.py --shortcodes <ordner>` ausführen.
 
 ## Lizenz
 
 GPL-2.0-or-later, siehe [LICENSE](LICENSE).
 
-Die Kurzcodes in `data/shortcodes.json` stammen aus [Emojibase](https://emojibase.dev) (Version 18, Sätze iamcal, github und emojibase), © Miles Johnson, MIT-Lizenz, siehe [data/LICENSE-emojibase](data/LICENSE-emojibase).
+Die Kurzcodes in `extension/engine/data/shortcodes.json` stammen aus [Emojibase](https://emojibase.dev) (Version 18, Sätze iamcal, github und emojibase), © Miles Johnson, MIT-Lizenz, siehe [extension/engine/data/LICENSE-emojibase](extension/engine/data/LICENSE-emojibase).
 Emoji-Namen und Schlagwörter lädt die Engine zur Laufzeit aus den Unicode-CLDR-Daten, die IBus auf dem System mitbringt.

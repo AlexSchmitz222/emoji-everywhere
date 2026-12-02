@@ -9,10 +9,9 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 XML=/usr/share/ibus/component/emoji-everywhere.xml
 META="$DIR/metadata.json"
-[ -f "$META" ] || META="$DIR/extension/metadata.json"  # aus dem Repo heraus (nur --remove)
 meta() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$META" "$1"; }
 UUID="$(meta uuid)"
-VERSION="$(meta version)"
+VERSION="$(meta version-name)"
 ENGINE="$DIR/engine/engine.py"
 SCHEMA_DIR="$DIR/schemas"
 SOURCES="$(gsettings get org.gnome.desktop.input-sources sources)"

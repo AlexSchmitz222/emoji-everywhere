@@ -1,7 +1,8 @@
-__pycache__/
-*.pyc
-# von build.sh erzeugt
-build/
-extension/schemas/gschemas.compiled
-# Release-ZIPs werden committet
+dist/
+*.zip
 !releases/*.zip
+extension/schemas/gschemas.compiled
+extension/locale/
+node_modules/
+__pycache__/
+*.py[cod]

@@ -2,7 +2,7 @@
 //
 // GNOME-Shell-Frontend von Emoji Everywhere. Hier steht nur, was wirklich GNOME
 // Shell ist (Fenster-/Tastaturfokus, Schnelleinstellungen, Eingabequellen-Manager).
-// Entscheidungen kommen aus lib/core.js; ein anderer Desktop (z. B. KDE) bräuchte
+// Entscheidungen kommen aus core/logic.js; ein anderer Desktop (z. B. KDE) bräuchte
 // nur ein eigenes Frontend, das dieselben Funktionen aufruft und der Engine über
 // D-Bus (io.github.EmojiEverywhere.SetFocusedApp) die aktive App meldet.
 //  * meldet der IBus-Engine, welche App den Fokus hat -> Ausnahmen pro App
@@ -21,7 +21,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 
-import * as core from './lib/core.js';
+import * as core from './core/logic.js';
 
 const ICON = 'face-smile-symbolic';
 

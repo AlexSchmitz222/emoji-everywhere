@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import * as core from '../extension/lib/core.js';
+import * as core from '../extension/core/logic.js';
 
 test('focusReport: Shell-Eingabefeld hat Vorrang', () => {
     assert.equal(core.focusReport({inShellEntry: true, appId: 'firefox.desktop'}), core.SHELL_ENTRY);
@@ -95,14 +95,14 @@ test('Listen und Suche', () => {
 
 test('Kern hat keine Desktop-Importe', async () => {
     const {readFile} = await import('node:fs/promises');
-    const src = await readFile(new URL('../extension/lib/core.js', import.meta.url), 'utf8');
+    const src = await readFile(new URL('../extension/core/logic.js', import.meta.url), 'utf8');
     assert.doesNotMatch(src, /^\s*import\s/m);
 });
 
 test('Kern und Python-Engine nutzen dieselben Konstanten', async () => {
     const {readFile} = await import('node:fs/promises');
-    const engine = await readFile(new URL('../engine.py', import.meta.url), 'utf8');
-    const composer = await readFile(new URL('../composer.py', import.meta.url), 'utf8');
+    const engine = await readFile(new URL('../extension/engine/engine.py', import.meta.url), 'utf8');
+    const composer = await readFile(new URL('../extension/engine/composer.py', import.meta.url), 'utf8');
     assert.match(engine, new RegExp(`DBUS_NAME = '${core.DBUS.name}'`));
     assert.match(engine, new RegExp(`DBUS_PATH = '${core.DBUS.path}'`));
     assert.match(engine, new RegExp(`ENGINE_NAME = '${core.ENGINE_ID}'`));

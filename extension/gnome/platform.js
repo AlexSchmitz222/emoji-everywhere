@@ -13,7 +13,7 @@ import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
 import IBus from 'gi://IBus';
 
-import {DBUS, ENGINE_ID, languageCodes} from './core.js';
+import {DBUS, ENGINE_ID, languageCodes} from '../core/logic.js';
 
 const DICT_DIR = '/usr/share/ibus/dicts';
 
@@ -70,7 +70,7 @@ function listDictionaryFiles() {
         while ((info = en.next_file(null)))
             names.push(info.get_name());
     } catch (e) {
-        logError(e, 'emoji-everywhere: Sprachen');
+        console.error('emoji-everywhere: Sprachen', e);
     }
     return names;
 }

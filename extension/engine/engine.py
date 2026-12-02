@@ -29,11 +29,8 @@ BUS_NAME = 'org.freedesktop.IBus.EmojiEverywhere'
 PAGE_SIZE = 9
 
 SCHEMA_ID = 'org.gnome.shell.extensions.emoji-everywhere'
-# installiert: <extension>/engine/engine.py neben <extension>/schemas; im Repo: extension/schemas
-SCHEMA_DIR = next((d for d in (os.path.join(HERE, '..', 'schemas'),
-                               os.path.join(HERE, 'extension', 'schemas'))
-                   if os.path.exists(os.path.join(d, 'gschemas.compiled'))),
-                  os.path.join(HERE, 'extension', 'schemas'))
+# <extension>/engine/engine.py neben <extension>/schemas (installiert wie im Repo)
+SCHEMA_DIR = os.path.join(HERE, '..', 'schemas')
 DEFAULTS = {'enabled': True, 'languages': ['en', 'de'], 'min-chars': 2, 'excluded-apps': [],
             'fuzzy': True, 'show-names': True, 'emoticons': False, 'custom-codes': {},
             'show-hint': True}

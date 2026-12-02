@@ -56,7 +56,7 @@ export function evaluateStatus({running, configured, active, ibusEngine, enabled
         return {
             state: 'error',
             text: configured === false
-                ? 'Läuft nicht und ist nicht als Eingabequelle eingerichtet (install.sh ausführen).'
+                ? 'Läuft nicht und ist nicht als Eingabequelle eingerichtet (tools/build.sh install oder setup-engine.sh ausführen).'
                 : 'Läuft nicht. Ein IBus-Neustart startet sie wieder.',
             action: configured === false ? null : 'restart',
         };
