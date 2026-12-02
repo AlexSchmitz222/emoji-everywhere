@@ -12,5 +12,10 @@
     "@eslint/js": "^9.0.0",
     "eslint": "^9.0.0",
     "globals": "^15.0.0"
+  },
+  "conventions": {
+    "skip": {
+      "i18n": "not bilingual yet, planned in CLAUDE.md (decision of 2026-12-02)"
+    }
   }
 }
