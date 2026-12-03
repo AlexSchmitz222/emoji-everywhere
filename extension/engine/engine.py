@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""IBus-Engine: :name tippen -> Popup mit Emoji am Cursor.
+"""IBus engine: type :name -> popup with emoji at the cursor.
 
-Einstellungen kommen aus GSettings (Schema liegt in extension/schemas und wird
-auch von der Shell-Extension benutzt). Die Extension meldet per D-Bus, welche
-App gerade den Fokus hat; unter Wayland weiß die Engine das selbst nicht.
+Settings come from GSettings (the schema lives in extension/schemas and is shared
+with the Shell extension). The extension reports over D-Bus which app has the focus;
+on Wayland the engine cannot know that itself.
+
+Visible texts follow the language chosen in the preferences ("language", '' = system
+language) and come from the extension's compiled catalog in extension/locale/.
 """
 import faulthandler
+import gettext
 import json
 import logging
 from logging.handlers import RotatingFileHandler
@@ -22,25 +26,27 @@ from gi.repository import Gio, GLib, IBus  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import emojidb  # noqa: E402
-from composer import Composer, EmojiIndex, Usage  # noqa: E402
+from composer import N_, Composer, EmojiIndex, Usage  # noqa: E402
 
 ENGINE_NAME = 'emoji-everywhere'
 BUS_NAME = 'org.freedesktop.IBus.EmojiEverywhere'
 PAGE_SIZE = 9
 
 SCHEMA_ID = 'org.gnome.shell.extensions.emoji-everywhere'
-# <extension>/engine/engine.py neben <extension>/schemas (installiert wie im Repo)
+# <extension>/engine/engine.py next to <extension>/schemas and <extension>/locale
 SCHEMA_DIR = os.path.join(HERE, '..', 'schemas')
-DEFAULTS = {'enabled': True, 'languages': ['en', 'de'], 'min-chars': 2, 'excluded-apps': [],
+LOCALE_DIR = os.path.join(HERE, '..', 'locale')
+GETTEXT_DOMAIN = 'emoji-everywhere@alexschmitz222.github.io'
+DEFAULTS = {'enabled': True, 'language': '', 'languages': ['en', 'de'], 'min-chars': 2, 'excluded-apps': [],
             'fuzzy': True, 'show-names': True, 'emoticons': False, 'custom-codes': {},
             'show-hint': True}
-# Felder, in denen die Engine komplett schweigt
+# fields in which the engine stays completely quiet
 OFF_PURPOSES = {IBus.InputPurpose.PASSWORD, IBus.InputPurpose.PIN, IBus.InputPurpose.DIGITS,
                 IBus.InputPurpose.NUMBER, IBus.InputPurpose.PHONE}
 OFF_HINTS = IBus.InputHints.HIDDEN_TEXT | IBus.InputHints.NO_EMOJI
 CODE_RE = re.compile(r'^[\w+\-]+$')
 
-SHELL_ENTRY = ':shell-entry'  # von der Extension gemeldet: Eingabefeld der Shell hat den Fokus
+SHELL_ENTRY = ':shell-entry'  # reported by the extension: a Shell text field has the focus
 DBUS_NAME = 'io.github.EmojiEverywhere'
 DBUS_PATH = '/io/github/EmojiEverywhere'
 DBUS_XML = '''
@@ -59,7 +65,7 @@ DBUS_XML = '''
 DATA_DIR = os.path.join(os.environ.get('XDG_DATA_HOME', os.path.expanduser('~/.local/share')),
                         'emoji-everywhere')
 USAGE = os.path.join(DATA_DIR, 'usage.json')
-VARIANTS = os.path.join(DATA_DIR, 'variants.json')  # zuletzt gewählte Hautfarbe je Emoji
+VARIANTS = os.path.join(DATA_DIR, 'variants.json')  # last chosen variant per emoji
 LOG_FILE = os.path.join(emojidb.CACHE_DIR, 'engine.log')
 CRASH_LOG = os.path.join(emojidb.CACHE_DIR, 'crash.log')
 LOG_MAX_BYTES = 256 * 1024
@@ -67,8 +73,8 @@ LOG_BACKUPS = 2  # engine.log.1, engine.log.2
 
 
 def setup_logging():
-    """Nur Start/Fehler, niemals getippte Zeichen. engine.log rotiert, damit es
-    nicht endlos wächst (höchstens ~3 x 256 KB)."""
+    """Only start and errors, never typed characters. engine.log rotates so it does
+    not grow forever (at most ~3 x 256 KB)."""
     os.makedirs(emojidb.CACHE_DIR, exist_ok=True)
     handler = RotatingFileHandler(LOG_FILE, maxBytes=LOG_MAX_BYTES,
                                   backupCount=LOG_BACKUPS, encoding='utf-8')
@@ -78,16 +84,16 @@ def setup_logging():
     logger.addHandler(handler)
     logger.propagate = False
 
-    # Abstürze in C-Code (Segfault in GLib o. ä.) erscheinen sonst nirgends:
-    # faulthandler schreibt dann den Python-Stack. Eigene Datei, weil faulthandler
-    # einen dauerhaft offenen Dateizugriff braucht - bei engine.log würde er nach
-    # einer Rotation unbemerkt in die umbenannte alte Datei schreiben. Wird nur
-    # bei Abstürzen beschrieben; zu groß geworden -> beim Start neu anfangen.
+    # Crashes in C code (a segfault in GLib or the like) show up nowhere else:
+    # faulthandler then writes the Python stack. A file of its own, because
+    # faulthandler needs a file that stays open - with engine.log it would silently
+    # write into the renamed old file after a rotation. Written only on crashes;
+    # grown too big -> start over at startup.
     try:
         too_big = os.path.getsize(CRASH_LOG) > LOG_MAX_BYTES
     except OSError:
         too_big = False
-    crash = open(CRASH_LOG, 'w' if too_big else 'a', buffering=1)  # noqa: SIM115 (bleibt offen)
+    crash = open(CRASH_LOG, 'w' if too_big else 'a', buffering=1)  # noqa: SIM115 (stays open)
     faulthandler.enable(file=crash, all_threads=True)
     return logger, crash
 
@@ -119,12 +125,18 @@ def open_settings():
         if schema:
             return Gio.Settings.new_full(schema, None, None)
     except GLib.Error as err:
-        log.warning('Schema nicht ladbar (%s), nutze Standardwerte', err.message)
+        log.warning('cannot load the schema (%s), using defaults', err.message)
     return None
 
 
+def translator(lang):
+    """gettext function for `lang` ('' = system language, 'en' = the English source)."""
+    return gettext.translation(GETTEXT_DOMAIN, LOCALE_DIR, languages=[lang] if lang else None,
+                               fallback=True).gettext
+
+
 class Shared:
-    """Einstellungen, Index und Gelerntes, geteilt von allen Engine-Instanzen."""
+    """Settings, index and learned emoji, shared by all engine instances."""
 
     def __init__(self):
         self.settings = open_settings()
@@ -132,6 +144,8 @@ class Shared:
         self.variant_pref = read_json(VARIANTS, {})
         self.focused_app = ''
         self.engines = []
+        self.language = None
+        self.translate = str
         self.langs = None
         self.custom = None
         self.db = None
@@ -154,32 +168,35 @@ class Shared:
         self.excluded = set(self._get('excluded-apps'))
         self.emoticons = self._get('emoticons')
         self.show_hint = self._get('show-hint')
+        if self._get('language') != self.language:
+            self.language = self._get('language')
+            self.translate = translator(self.language)
         langs = list(self._get('languages')) or ['en']
         custom = {k.lower(): v for k, v in dict(self._get('custom-codes')).items()
                   if CODE_RE.match(k) and v}
         if langs != self.langs:
             self.langs = langs
             self.db = emojidb.load(langs)
-            log.info('Sprachen: %s', ', '.join(langs))
+            log.info('languages: %s', ', '.join(langs))
             self.custom = None
         if custom != self.custom:
             self.custom = custom
-            # Eigene Kürzel vorne: gewinnen bei gleichem Treffer und bei ":kürzel:"
+            # custom codes in front: they win on equal matches and for ":code:"
             entries = [[text, [code], []] for code, text in sorted(custom.items())]
             self.index = EmojiIndex(entries + self.db)
         for eng in self.engines:
             eng.apply_settings()
 
     def is_active(self):
-        # SHELL_ENTRY: Suchfeld & Co. der GNOME Shell - die Shell fängt dort ↓, Tab,
-        # Enter selbst ab, das Popup wäre nicht bedienbar
+        # SHELL_ENTRY: search field and the like of GNOME Shell - the Shell takes ↓, Tab
+        # and Enter itself there, so the popup could not be used
         return (self.enabled and self.focused_app != SHELL_ENTRY
                 and self.focused_app not in self.excluded)
 
-    # -- Gelerntes ---------------------------------------------------------
+    # -- learned emoji -----------------------------------------------------
 
     def used(self):
-        if not self._save_pending:  # gebündelt speichern
+        if not self._save_pending:  # save in batches
             self._save_pending = True
             GLib.timeout_add_seconds(2, self._save)
 
@@ -207,7 +224,7 @@ class Shared:
 
 
 class DBusService:
-    """Kleine Schnittstelle auf dem Session-Bus für Extension und Einstellungen."""
+    """Small interface on the session bus for the extension and the preferences."""
 
     def __init__(self, shared):
         self.shared = shared
@@ -215,7 +232,7 @@ class DBusService:
         self.owner_id = Gio.bus_own_name(
             Gio.BusType.SESSION, DBUS_NAME,
             Gio.BusNameOwnerFlags.ALLOW_REPLACEMENT | Gio.BusNameOwnerFlags.REPLACE,
-            self._on_bus, None, lambda *_: log.warning('D-Bus-Name verloren'))
+            self._on_bus, None, lambda *_: log.warning('lost the D-Bus name'))
 
     def _on_bus(self, conn, _name):
         conn.register_object(DBUS_PATH, self.node.interfaces[0], self._on_call, None, None)
@@ -249,7 +266,7 @@ class EmojiEngine(IBus.Engine):
         super().__init__(connection=bus.get_connection(), object_path=path)
         self.shared = shared
         self.table = IBus.LookupTable.new(PAGE_SIZE, 0, True, False)
-        for _ in range(PAGE_SIZE):  # keine "1." "2." ... davor
+        for _ in range(PAGE_SIZE):  # no "1." "2." ... in front
             self.table.append_label(IBus.Text.new_from_string(''))
         self.composer = Composer(shared.index, self, shared.usage, shared.used,
                                  variant_pref=shared.variant_pref)
@@ -264,13 +281,14 @@ class EmojiEngine(IBus.Engine):
         self.composer.horizontal = not s.show_names
         self.composer.emoticons = s.emoticons
         self.composer.show_hint = s.show_hint
-        # Mit Namen: Liste untereinander (Discord). Nur Emoji: Leiste nebeneinander (WhatsApp).
+        self.composer.translate = s.translate
+        # With names: a vertical list (Discord). Only emoji: a horizontal bar (WhatsApp).
         self.table.set_orientation(IBus.Orientation.VERTICAL if s.show_names
                                    else IBus.Orientation.HORIZONTAL)
         if not s.enabled:
             self.composer.reset()
 
-    # -- UI-Schnittstelle für Composer ------------------------------------
+    # -- UI interface for the composer -------------------------------------
 
     def commit(self, text):
         self.commit_text(IBus.Text.new_from_string(text))
@@ -279,10 +297,10 @@ class EmojiEngine(IBus.Engine):
         self.delete_surrounding_text(-n, n)
 
     def show(self, preedit, cands, cursor, hint=None):
-        if preedit is not None:  # None: Wort steht schon im Text (wieder geöffnet)
+        if preedit is not None:  # None: the word is already in the text (reopened)
             t = IBus.Text.new_from_string(preedit)
             t.append_attribute(IBus.AttrType.UNDERLINE, IBus.AttrUnderline.SINGLE, 0, len(preedit))
-            # COMMIT: verliert das Fenster den Fokus, bleibt der getippte Text stehen
+            # COMMIT: if the window loses the focus, the typed text stays
             self.update_preedit_text_with_mode(t, len(preedit), True, IBus.PreeditFocusMode.COMMIT)
         if not cands:
             self.hide_lookup_table()
@@ -299,7 +317,7 @@ class EmojiEngine(IBus.Engine):
             self.table.append_candidate(IBus.Text.new_from_string(label))
         self.table.set_cursor_pos(cursor)
         self.update_lookup_table(self.table, True)
-        # Hinweiszeile über der Liste ("→ Hautfarben" / "← zurück")
+        # hint line above the list ("← back")
         if hint:
             self.update_auxiliary_text(IBus.Text.new_from_string(hint), True)
         else:
@@ -310,13 +328,13 @@ class EmojiEngine(IBus.Engine):
         self.hide_auxiliary_text()
         self.update_preedit_text(IBus.Text.new_from_string(''), 0, False)
 
-    # -- IBus-Callbacks ----------------------------------------------------
+    # -- IBus callbacks ----------------------------------------------------
 
-    # -- Feldart (Passwort & Co.) -------------------------------------------
+    # -- kind of field (password and the like) -----------------------------
 
     def _field(self):
-        """'off' (Passwort, PIN, verdeckt, Zahlen, keine Emoji erwünscht),
-        'private' (Inkognito: funktioniert, lernt aber nichts) oder 'on'."""
+        """'off' (password, PIN, hidden, numbers, no emoji wanted),
+        'private' (incognito: works, but learns nothing) or 'on'."""
         purpose, hints = self.get_content_type()
         if purpose in OFF_PURPOSES or hints & OFF_HINTS:
             return 'off'
@@ -327,21 +345,21 @@ class EmojiEngine(IBus.Engine):
     def do_set_content_type(self, purpose, hints):
         field = self._field()
         if field == 'off':
-            self.composer.reset()  # nichts von vorher mitnehmen, nichts anzeigen
+            self.composer.reset()  # take nothing along, show nothing
         self.composer.learn = field == 'on'
 
     def do_process_key_event(self, keyval, keycode, state):
         if state & IBus.ModifierType.RELEASE_MASK:
             return False
         try:
-            # Passwortfelder & Co.: absolut nichts tun, jede Taste geht unverändert durch
+            # password fields and the like: do nothing at all, every key passes unchanged
             field = self._field()
             if field == 'off':
                 if self.composer.active or self.composer.reopened is not None:
                     self.composer.reset()
                 return False
             self.composer.learn = field == 'on'
-            if not self.shared.is_active():  # abgeschaltet oder App ausgenommen
+            if not self.shared.is_active():  # switched off or app excluded
                 self.composer.flush()
                 return False
             ch = IBus.keyval_to_unicode(keyval)
@@ -350,8 +368,8 @@ class EmojiEngine(IBus.Engine):
                 | IBus.ModifierType.SUPER_MASK | IBus.ModifierType.MOD4_MASK
             return self.composer.process(ch, IBus.keyval_name(keyval) or '', bool(state & mods))
         except Exception:
-            # Tastatur darf nie hängen: Taste einfach durchreichen
-            log.exception('Fehler bei Tastenverarbeitung')
+            # the keyboard must never hang: just pass the key on
+            log.exception('error while processing a key')
             try:
                 self.composer.reset()
             except Exception:
@@ -370,7 +388,7 @@ class EmojiEngine(IBus.Engine):
 
     def do_set_surrounding_text(self, text, cursor_pos, anchor_pos):
         if self._field() == 'off':
-            # Passwort o. ä.: Text nicht einmal zwischenspeichern
+            # password or the like: do not even keep the text
             self.composer.reset()
             return
         IBus.Engine.do_set_surrounding_text(self, text, cursor_pos, anchor_pos)
@@ -378,15 +396,15 @@ class EmojiEngine(IBus.Engine):
             if not self.shared.is_active():
                 return
             s = text.get_text() or ''
-            if cursor_pos != anchor_pos or cursor_pos > len(s):  # Auswahl / unplausibel
+            if cursor_pos != anchor_pos or cursor_pos > len(s):  # selection / implausible
                 self.composer.on_surrounding(None, None)
             else:
                 self.composer.on_surrounding(s[:cursor_pos], s[cursor_pos:])
         except Exception:
-            log.exception('Fehler bei surrounding text')
+            log.exception('error in surrounding text')
 
     def do_enable(self):
-        # Der App sagen, dass wir den Text um den Cursor brauchen (zum Wieder-Öffnen)
+        # tell the app that we need the text around the cursor (for reopening)
         self.get_surrounding_text()
 
     def do_focus_in(self):
@@ -407,12 +425,12 @@ class Factory(IBus.Factory):
         super().__init__(connection=bus.get_connection(), object_path=IBus.PATH_FACTORY)
         self.bus = bus
         self.shared = shared
-        # Referenzen halten, solange IBus die Engine benutzt! IBus übernimmt das
-        # Objekt nicht, sonst räumt Python es sofort ab und IBus redet ins Leere.
-        # Aber: Nach "Destroy" (passiert z. B. beim Anmelden) ist die Engine tot und
-        # hat keinen Objektpfad mehr. Sie darf dann NIE wieder zurückgegeben werden,
-        # sonst stürzt libibus beim Antworten ab (g_variant_new("(o)", NULL)).
-        self.engines = {}  # objektpfad -> engine
+        # Keep references while IBus uses the engine! IBus does not take over the
+        # object; otherwise Python frees it right away and IBus talks into the void.
+        # But: after "Destroy" (happens e.g. at login) the engine is dead and has no
+        # object path anymore. It must NEVER be returned again, or libibus crashes
+        # while replying (g_variant_new("(o)", NULL)).
+        self.engines = {}  # object path -> engine
         self.counter = 0
 
     def do_create_engine(self, engine_name):
@@ -422,28 +440,28 @@ class Factory(IBus.Factory):
             engine = EmojiEngine(self.bus, path, self.shared)
             self.engines[path] = engine
             engine.connect('destroy', self._on_destroy, path)
-            log.info('Engine %s erzeugt (%s)', engine_name, path)
+            log.info('engine %s created (%s)', engine_name, path)
             return engine
         except Exception:
-            log.exception('Engine konnte nicht erzeugt werden')
+            log.exception('cannot create the engine')
             raise
 
     def _on_destroy(self, engine, path):
-        # Erst im nächsten Durchlauf loslassen, nicht mitten im Destroy
+        # let go only in the next iteration, not in the middle of Destroy
         def release():
             self.engines.pop(path, None)
             if engine in self.shared.engines:
                 self.shared.engines.remove(engine)
-            log.info('Engine %s freigegeben', path)
+            log.info('engine %s released', path)
             return GLib.SOURCE_REMOVE
         GLib.idle_add(release)
 
 
-def engine_desc(layout='de'):
+def engine_desc(translate, layout='de'):
     return IBus.EngineDesc(
         name=ENGINE_NAME,
         longname='Emoji Everywhere',
-        description=':name tippen für Emoji',
+        description=translate(N_('Type :name for emoji')),
         language='other',
         license='GPL-2.0-or-later',
         author='',
@@ -458,22 +476,22 @@ def main():
     IBus.init()
     bus = IBus.Bus()
     if not bus.is_connected():
-        sys.exit('emoji-everywhere: keine Verbindung zum IBus-Daemon')
+        sys.exit('emoji-everywhere: no connection to the IBus daemon')
     loop = GLib.MainLoop()
     bus.connect('disconnected', lambda *_: loop.quit())
     shared = Shared()
-    factory = Factory(bus, shared)  # noqa: F841  (muss am Leben bleiben)
+    factory = Factory(bus, shared)  # noqa: F841  (must stay alive)
     service = DBusService(shared)  # noqa: F841
-    log.info('gestartet (%s), Einstellungen: %s', ' '.join(sys.argv[1:]),
-             'GSettings' if shared.settings else 'Standardwerte')
+    log.info('started (%s), settings: %s', ' '.join(sys.argv[1:]),
+             'GSettings' if shared.settings else 'defaults')
 
-    if '--ibus' in sys.argv:  # von ibus-daemon gestartet
+    if '--ibus' in sys.argv:  # started by ibus-daemon
         bus.request_name(BUS_NAME, 0)
-    else:  # manuell gestartet (Entwicklung/Test)
+    else:  # started by hand (development/test)
         layout = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--layout=')), 'de')
         comp = IBus.Component(name=BUS_NAME, description='Emoji Everywhere', version='0.1',
                               license='GPL-2.0-or-later', author='', homepage='', textdomain='')
-        comp.add_engine(engine_desc(layout))
+        comp.add_engine(engine_desc(shared.translate, layout))
         bus.register_component(comp)
     loop.run()
 

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// GNOME-Shell-Frontend von Emoji Everywhere. Hier steht nur, was wirklich GNOME
-// Shell ist (Fenster-/Tastaturfokus, Schnelleinstellungen, Eingabequellen-Manager).
-// Entscheidungen kommen aus core/logic.js; ein anderer Desktop (z. B. KDE) bräuchte
-// nur ein eigenes Frontend, das dieselben Funktionen aufruft und der Engine über
-// D-Bus (io.github.EmojiEverywhere.SetFocusedApp) die aktive App meldet.
-//  * meldet der IBus-Engine, welche App den Fokus hat -> Ausnahmen pro App
-//  * Schalter in den Schnelleinstellungen, mit Menü "In <App> aktiv" / "Einstellungen"
-//  * repariert die Eingabequelle, wenn GNOME still auf xkb:us::eng zurückfällt
+// GNOME Shell frontend of Emoji Everywhere. Only what really is GNOME Shell lives here
+// (window and keyboard focus, Quick Settings, the input source manager). Decisions come
+// from core/logic.js; another desktop (e.g. KDE) would only need its own frontend that
+// calls the same functions and reports the active app to the engine over D-Bus
+// (io.github.EmojiEverywhere.SetFocusedApp).
+//  * tells the IBus engine which app has the focus -> exceptions per app
+//  * switch in Quick Settings, with the menu "Active in <app>" / "Settings"
+//  * repairs the input source when GNOME silently falls back to xkb:us::eng
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Clutter from 'gi://Clutter';
@@ -21,7 +21,9 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 
+import {_, format, setTranslator} from './core/i18n.js';
 import * as core from './core/logic.js';
+import {applyLanguage} from './gnome/language.js';
 
 const ICON = 'face-smile-symbolic';
 
@@ -33,14 +35,14 @@ class EmojiToggle extends QuickMenuToggle {
         this._settings = ext.getSettings();
         this._settings.bind('enabled', this, 'checked', Gio.SettingsBindFlags.DEFAULT);
 
-        this.menu.setHeader(ICON, 'Emoji Everywhere', ':name tippen für Emoji');
+        this.menu.setHeader(ICON, 'Emoji Everywhere', _('Type :name for emoji'));
 
         this._appItem = new PopupMenu.PopupSwitchMenuItem('', false);
         this._appItem.connect('toggled', (_item, on) => this._setExcluded(!on));
         this.menu.addMenuItem(this._appItem);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this.menu.addAction('Einstellungen', () => ext.openPreferences());
+        this.menu.addAction(_('Settings'), () => ext.openPreferences());
 
         this.menu.connect('open-state-changed', (_m, open) => {
             if (open)
@@ -53,7 +55,7 @@ class EmojiToggle extends QuickMenuToggle {
     _syncSubtitle() {
         const app = this._ext.focusedApp;
         const excluded = app && this._settings.get_strv('excluded-apps').includes(app.get_id());
-        this.subtitle = excluded ? `aus in ${app.get_name()}` : null;
+        this.subtitle = excluded ? format(_('off in %s'), app.get_name()) : null;
     }
 
     _syncAppItem() {
@@ -61,7 +63,7 @@ class EmojiToggle extends QuickMenuToggle {
         this._appItem.visible = !!app;
         if (!app)
             return;
-        this._appItem.label.text = `In ${app.get_name()} aktiv`;
+        this._appItem.label.text = format(_('Active in %s'), app.get_name());
         this._appItem.setToggleState(!this._settings.get_strv('excluded-apps').includes(app.get_id()));
     }
 
@@ -94,15 +96,20 @@ export default class EmojiEverywhereExtension extends Extension {
         this.focusedApp = null;
         this._appId = '';
         this._tracker = Shell.WindowTracker.get_default();
-
-        this._indicator = new EmojiIndicator(this);
-        Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
+        this._settings = this.getSettings();
+        applyLanguage(this, this._settings.get_string('language'));
+        this._languageId = this._settings.connect('changed::language', () => {
+            applyLanguage(this, this._settings.get_string('language'));
+            this._destroyIndicator();   // the menu texts are set once, so build it anew
+            this._addIndicator();
+        });
+        this._addIndicator();
 
         this._focusId = global.display.connect('notify::focus-window', () => this._onFocus());
         this._inShellEntry = false;
         this._keyFocusId = global.stage.connect('notify::key-focus', () => this._onKeyFocus());
-        // Engine (neu) gestartet -> sofort aktuellen Stand melden.
-        // Engine weg (Absturz, IBus-Neustart) -> wieder anwerfen, siehe _ensureEngine.
+        // Engine (re)started -> report the current state right away.
+        // Engine gone (crash, IBus restart) -> start it again, see _ensureEngine.
         this._engineRunning = false;
         this._restarts = [];
         this._timeoutId = 0;
@@ -118,9 +125,9 @@ export default class EmojiEverywhereExtension extends Extension {
                 if (wasRunning)
                     this._scheduleCheck(1);
             });
-        // Eigene IBus-Verbindung, um Engine-Wechsel mitzubekommen. GNOME fällt bei
-        // einer fehlgeschlagenen/abgebrochenen Aktivierung still auf xkb:us::eng
-        // zurück, zeigt aber weiter 🙂 an (passiert z. B. beim Anmelden).
+        // Own IBus connection to notice engine changes. After a failed or aborted
+        // activation GNOME silently falls back to xkb:us::eng but keeps showing 🙂
+        // (happens e.g. when logging in).
         this._ibus = IBus.Bus.new_async_client();
         this._ibus.set_watch_ibus_signal(true);
         this._ibusIds = [
@@ -131,7 +138,7 @@ export default class EmojiEverywhereExtension extends Extension {
             }),
         ];
         this._onFocus();
-        // Beim Anmelden kann die Engine schon weg sein, bevor wir zuschauen
+        // At login the engine may be gone before we start watching
         this._scheduleCheck(5);
     }
 
@@ -144,18 +151,30 @@ export default class EmojiEverywhereExtension extends Extension {
         if (this._timeoutId)
             GLib.source_remove(this._timeoutId);
         this._timeoutId = 0;
-        this._send('');  // Engine nicht in einer Ausnahme hängen lassen
+        this._send('');  // do not leave the engine stuck in an exception
+        this._settings.disconnect(this._languageId);
+        this._settings = null;
+        this._destroyIndicator();
+        setTranslator();
+        this._tracker = null;
+        this.focusedApp = null;
+    }
+
+    _addIndicator() {
+        this._indicator = new EmojiIndicator(this);
+        Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
+    }
+
+    _destroyIndicator() {
         this._indicator.quickSettingsItems.forEach(item => item.destroy());
         this._indicator.destroy();
         this._indicator = null;
-        this._tracker = null;
-        this.focusedApp = null;
     }
 
     _onFocus() {
         const win = global.display.focus_window;
         if (!win)
-            return;  // z. B. Shell-Popup offen: letzte App behalten
+            return;  // e.g. a Shell popup is open: keep the last app
         const app = this._tracker.get_window_app(win);
         this.focusedApp = app;
         this._appId = app?.get_id() ?? win.get_wm_class() ?? '';
@@ -164,9 +183,9 @@ export default class EmojiEverywhereExtension extends Extension {
     }
 
     _onKeyFocus() {
-        // Shell-Textfeld (St.Entry -> Clutter.Text) hat die Tastatur? App-Fenster
-        // haben in der Stage keinen Clutter.Text als Fokus. Dort fängt die Shell
-        // ↓, Tab und Enter selbst ab - das Popup wäre nicht bedienbar.
+        // Does a Shell text field (St.Entry -> Clutter.Text) have the keyboard? App windows
+        // have no Clutter.Text as focus in the stage. In Shell fields the Shell itself
+        // takes ↓, Tab and Enter, so the popup could not be used.
         const inEntry = global.stage.key_focus instanceof Clutter.Text;
         if (inEntry !== this._inShellEntry) {
             this._inShellEntry = inEntry;
@@ -188,8 +207,8 @@ export default class EmojiEverywhereExtension extends Extension {
         });
     }
 
-    /** Ist 🙂 die aktive Eingabequelle, läuft aber die Engine nicht oder nutzt IBus
-     *  eine andere: 🙂 neu aktivieren. GNOME selbst versucht das nicht noch einmal. */
+    /** If 🙂 is the active input source but the engine is not running, or IBus uses
+     *  another one: activate 🙂 again. GNOME itself does not try again. */
     _ensureEngine() {
         if (!this._isOurSourceActive() || !this._ibus)
             return;
@@ -198,10 +217,10 @@ export default class EmojiEverywhereExtension extends Extension {
             try {
                 name = bus.get_global_engine_async_finish(res)?.get_name() ?? null;
             } catch {
-                // IBus (noch) nicht erreichbar
+                // IBus not reachable (yet)
             }
             if (!this._ibus)
-                return;  // inzwischen deaktiviert
+                return;  // disabled meanwhile
             const reason = core.reactivationReason({
                 ourSourceActive: this._isOurSourceActive(),
                 engineRunning: this._engineRunning,
@@ -221,11 +240,11 @@ export default class EmojiEverywhereExtension extends Extension {
         const {allowed, restarts} = core.allowRestart(this._restarts, GLib.get_monotonic_time());
         this._restarts = restarts;
         if (!allowed) {
-            console.warn(`emoji-everywhere: ${reason}, gebe nach ${core.MAX_RESTARTS_PER_MIN} Versuchen ` +
-                'pro Minute auf (siehe ~/.cache/emoji-everywhere/engine.log)');
+            console.warn(`emoji-everywhere: ${reason}, giving up after ${core.MAX_RESTARTS_PER_MIN} attempts ` +
+                'per minute (see ~/.cache/emoji-everywhere/engine.log)');
             return;
         }
-        console.log(`emoji-everywhere: ${reason}, aktiviere Eingabequelle neu`);
+        console.log(`emoji-everywhere: ${reason}, activating the input source again`);
         getInputSourceManager().currentSource.activate(false);
     }
 
@@ -236,7 +255,7 @@ export default class EmojiEverywhereExtension extends Extension {
                 try {
                     conn.call_finish(res);
                 } catch {
-                    // Engine läuft gerade nicht - egal, bus_watch_name holt das nach
+                    // engine not running right now - fine, bus_watch_name catches up
                 }
             });
     }

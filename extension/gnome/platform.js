@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Plattform-Adapter für die Einstellungen (GLib/Gio/IBus). Alles, was das System
-// anfasst - D-Bus zur Engine, Dateien, IBus, App-Liste, Eingabequellen - läuft
-// hierüber; die Logik dazu steckt in core.js. Für einen anderen Desktop wird nur
-// dieser Adapter (bzw. sein desktop-spezifischer Teil) und die Oberfläche ersetzt.
+// Platform adapter for the preferences (GLib/Gio/IBus). Everything that touches the
+// system - D-Bus to the engine, files, IBus, the app list, input sources - goes through
+// here; the logic lives in core/logic.js. For another desktop only this adapter (or its
+// desktop-specific part) and the interface would be replaced.
 //
-// Desktop-spezifisch ist nur inputSources: GNOME verwaltet Eingabequellen in
-// org.gnome.desktop.input-sources. Auf anderen Desktops ist es null, und der
-// Status bewertet dann nur Engine und IBus.
+// Only inputSources is desktop-specific: GNOME keeps input sources in
+// org.gnome.desktop.input-sources. On other desktops it is null, and the status then
+// judges only the engine and IBus.
 import Gio from 'gi://Gio';
 import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
@@ -23,18 +23,18 @@ function engineAdapter() {
             return Gio.DBus.session.call_sync(DBUS.name, DBUS.path, DBUS.iface, method, params,
                 null, Gio.DBusCallFlags.NO_AUTO_START, 1000, null);
         } catch {
-            return null;  // Engine läuft nicht
+            return null;  // engine not running
         }
     };
     return {
-        /** [[emoji, gewicht, name], ...] oder null, wenn die Engine nicht läuft. */
+        /** [[emoji, weight, name], ...] or null if the engine is not running. */
         getUsage() {
             const res = call('GetUsage');
             return res ? JSON.parse(res.deepUnpack()[0]) : null;
         },
         setWeight: (emoji, weight) => call('SetWeight', new GLib.Variant('(sd)', [emoji, weight])) !== null,
         resetUsage: () => call('ResetUsage') !== null,
-        /** onChange(running) bei Start/Ende der Engine. Gibt eine Abmelde-Funktion zurück. */
+        /** onChange(running) when the engine starts or stops. Returns a function that stops watching. */
         watch(onChange) {
             const id = Gio.bus_watch_name(Gio.BusType.SESSION, DBUS.name, Gio.BusNameWatcherFlags.NONE,
                 () => onChange(true), () => onChange(false));
@@ -70,14 +70,14 @@ function listDictionaryFiles() {
         while ((info = en.next_file(null)))
             names.push(info.get_name());
     } catch (e) {
-        console.error('emoji-everywhere: Sprachen', e);
+        console.error('emoji-everywhere: cannot list emoji languages', e);
     }
     return names;
 }
 
 function appsAdapter() {
     return {
-        /** [{id, title, gicon}] aller sichtbaren Apps (.desktop-Dateien, desktop-neutral). */
+        /** [{id, title, gicon}] of all visible apps (.desktop files, desktop-neutral). */
         list: () => Gio.AppInfo.get_all()
             .filter(a => a.should_show() && a.get_id())
             .map(a => ({id: a.get_id(), title: a.get_display_name(), gicon: a.get_icon()})),
@@ -95,7 +95,7 @@ function appsAdapter() {
 
 function ibusAdapter() {
     return {
-        /** onChange(name|null) bei jedem Wechsel der tatsächlich genutzten IBus-Engine. */
+        /** onChange(name|null) whenever the IBus engine actually in use changes. */
         watchGlobalEngine(onChange) {
             const bus = IBus.Bus.new_async_client();
             bus.set_watch_ibus_signal(true);
@@ -104,7 +104,7 @@ function ibusAdapter() {
                 try {
                     name = b.get_global_engine_async_finish(res)?.get_name() ?? null;
                 } catch {
-                    // IBus nicht erreichbar
+                    // IBus not reachable
                 }
                 onChange(name);
             });
@@ -121,12 +121,12 @@ function ibusAdapter() {
     };
 }
 
-/** GNOME: Eingabequellen aus org.gnome.desktop.input-sources. */
+/** GNOME: input sources from org.gnome.desktop.input-sources. */
 function gnomeInputSources() {
     const settings = new Gio.Settings({schema_id: 'org.gnome.desktop.input-sources'});
     const isOurs = ([type, id]) => type === 'ibus' && id === ENGINE_ID;
     return {
-        /** {configured: in der Liste?, active: gerade gewählt? (mru-sources[0])} */
+        /** {configured: in the list?, active: currently chosen? (mru-sources[0])} */
         state() {
             const mru = settings.get_value('mru-sources').deepUnpack();
             return {

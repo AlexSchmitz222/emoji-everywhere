@@ -1,0 +1,449 @@
+# Translation template for emoji-everywhere@alexschmitz222.github.io.
+# This file is distributed under the same license as the emoji-everywhere package.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#. Translators: hint above the variants of an emoji; the arrow is the key that goes back
+#: extension/core/engineText.js:15
+msgid "← back"
+msgstr ""
+
+#. Translators: hint above the variants of an emoji in the horizontal bar
+#: extension/core/engineText.js:17
+msgid "↓ back"
+msgstr ""
+
+#. Translators: skin tone of an emoji variant
+#: extension/core/engineText.js:19
+msgid "neutral"
+msgstr ""
+
+#. Translators: skin tone of an emoji variant
+#: extension/core/engineText.js:21
+msgid "light"
+msgstr ""
+
+#. Translators: skin tone of an emoji variant
+#: extension/core/engineText.js:23
+msgid "medium-light"
+msgstr ""
+
+#. Translators: skin tone of an emoji variant
+#: extension/core/engineText.js:25
+msgid "medium"
+msgstr ""
+
+#. Translators: skin tone of an emoji variant
+#: extension/core/engineText.js:27
+msgid "medium-dark"
+msgstr ""
+
+#. Translators: skin tone of an emoji variant
+#: extension/core/engineText.js:29
+msgid "dark"
+msgstr ""
+
+#. Translators: form of an emoji variant (gender-neutral)
+#: extension/core/engineText.js:31
+msgid "person"
+msgstr ""
+
+#. Translators: form of an emoji variant
+#: extension/core/engineText.js:33
+msgid "woman"
+msgstr ""
+
+#. Translators: form of an emoji variant
+#: extension/core/engineText.js:35
+msgid "man"
+msgstr ""
+
+#. Translators: form of an emoji variant
+#: extension/core/engineText.js:37
+msgid "red hair"
+msgstr ""
+
+#. Translators: form of an emoji variant
+#: extension/core/engineText.js:39
+msgid "curly hair"
+msgstr ""
+
+#. Translators: form of an emoji variant
+#: extension/core/engineText.js:41
+msgid "white hair"
+msgstr ""
+
+#. Translators: form of an emoji variant
+#: extension/core/engineText.js:43
+msgid "bald"
+msgstr ""
+
+#. Translators: form of an emoji variant (e.g. a runner looking to the right)
+#: extension/core/engineText.js:45
+msgid "facing right"
+msgstr ""
+
+#. Translators: description of the input source in the IBus component
+#: extension/core/engineText.js:47 extension/extension.js:38
+msgid "Type :name for emoji"
+msgstr ""
+
+#: extension/core/engineText.js:48
+#, c-format
+msgid "Removing %s (needs root)"
+msgstr ""
+
+#: extension/core/engineText.js:49
+#, c-format
+msgid "%s is missing. Run setup-engine.sh from the installed extension."
+msgstr ""
+
+#: extension/core/engineText.js:50
+#, c-format
+msgid "IBus component unchanged (layout: %s)"
+msgstr ""
+
+#: extension/core/engineText.js:51
+#, c-format
+msgid "Writing %s (needs root, layout: %s)"
+msgstr ""
+
+#: extension/core/engineText.js:52
+#, c-format
+msgid "Taking over the languages from the old config.json: %s"
+msgstr ""
+
+#: extension/core/engineText.js:53
+msgid "Restarting IBus (reloads the engine)"
+msgstr ""
+
+#: extension/core/engineText.js:54
+msgid "Adding Emoji Everywhere as the first input source"
+msgstr ""
+
+#: extension/core/engineText.js:55
+msgid "Done. Choose the input source 🙂 in the top bar (or switch with Super+Space) and type e.g. :thu"
+msgstr ""
+
+#: extension/core/engineText.js:56
+msgid "The engine runs right away. On Wayland, GNOME loads the Shell extension (Quick Settings, exceptions per app) after you log out and back in. If it is not active then:"
+msgstr ""
+
+#: extension/core/engineText.js:57
+msgid "Preferences:"
+msgstr ""
+
+#: extension/core/engineText.js:58
+msgid "Note: ibus-typing-booster is still an input source."
+msgstr ""
+
+#: extension/core/engineText.js:59
+msgid "Remove it in Settings → Keyboard → Input Sources."
+msgstr ""
+
+#: extension/core/logic.js:61
+msgid "Not running and not set up as an input source (run tools/build.sh install or setup-engine.sh)."
+msgstr ""
+
+#: extension/core/logic.js:62
+msgid "Not running. Restarting IBus starts it again."
+msgstr ""
+
+#: extension/core/logic.js:69
+msgid "Running, but 🙂 is not the active input source. Please switch (GNOME: Super+Space)."
+msgstr ""
+
+#: extension/core/logic.js:76
+#, c-format
+msgid "IBus is using “%s” instead of Emoji Everywhere, so no suggestions appear."
+msgstr ""
+
+#: extension/core/logic.js:81
+msgid "Running, but suggestions are turned off."
+msgstr ""
+
+#: extension/core/logic.js:82
+msgid "Running and active."
+msgstr ""
+
+#: extension/extension.js:45
+msgid "Settings"
+msgstr ""
+
+#: extension/extension.js:58
+#, c-format
+msgid "off in %s"
+msgstr ""
+
+#: extension/extension.js:66
+#, c-format
+msgid "Active in %s"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:35
+msgid "Search …"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:113
+msgid "Engine"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:137
+msgid "Repair"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:137
+msgid "Restart IBus"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:139
+msgid "Makes Emoji Everywhere the IBus engine again"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:140
+msgid "Restarts IBus and with it the engine"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:154
+msgid "Repairing …"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:154
+msgid "Restarting …"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:160
+#, c-format
+msgid "Failed: %s"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:185
+msgid "General"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:191
+msgid "Suggestions"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:192
+msgid "Type : and the start of a name, e.g. :thu → 👍. ↑/↓ select, Enter or Tab insert, Esc closes. Variants: → opens them (in the bar without names: ↑), ← or ↓ goes back."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:197
+msgid "Emoji suggestions"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:198
+msgid "Can also be switched in Quick Settings"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:204
+msgid "Popup after … characters"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:205
+msgid "How many characters are needed after the colon"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:210
+msgid "Forgive typos"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:211
+msgid "From 4 characters on, one letter may be wrong, extra, missing or swapped (:smiel → 😄)"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:217
+msgid "Replace emoticons"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:218
+msgid ":) → 🙂, ;) → 😉, &lt;3 → ❤️ … immediately; :D, :P, xD at the end of the word. Backspace right after undoes it."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:225
+msgid "Display"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:228
+msgid "Show names"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:229
+msgid "On: list with names · Off: only emoji, side by side"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:235
+msgid "Show hint line"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:236
+msgid "“← back” at the top of the popup while the variants of an emoji are open. Emoji with variants are marked with › in the list."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:244
+msgid "Emoji name languages"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:245
+msgid "Emoji names and keywords in these languages are searched. Discord shortcodes like :joy: always work."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:248 extension/gnome/prefsUi.js:253
+msgid "Add language"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:260 extension/gnome/prefsUi.js:343 extension/gnome/prefsUi.js:378
+msgid "Remove"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:283
+msgid "Edit code"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:283 extension/gnome/prefsUi.js:327
+msgid "Add code"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:284
+msgid "Later, type :code and your emoji or text appears in the popup. :code: replaces it directly."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:288
+msgid "Code (without colons)"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:289
+msgid "Emoji or text"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:293 extension/gnome/prefsUi.js:455
+msgid "Cancel"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:294
+msgid "Save"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:320
+msgid "Codes"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:322
+msgid "Custom codes"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:323
+msgid "Your own shortcodes for emoji or whole snippets of text, e.g. :shrug → ¯\\_(ツ)_/¯ or :br → “Best regards”. In the popup they come before emoji of the same name."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:334
+msgid "No custom codes yet"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:335
+msgid "Add one with + at the top right"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:341
+msgid "Edit"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:356
+msgid "Exceptions"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:358
+msgid "Emoji Everywhere stays quiet in these apps. You can also exclude the active app directly in Quick Settings (Emoji ▸)."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:359
+msgid "Emoji Everywhere stays quiet in these apps. This only works if the desktop reports the active app to the engine (on GNOME, the extension does)."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:361
+msgid "Add app"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:367
+msgid "Exclude app"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:373
+msgid "No exceptions"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:385
+msgid "Not working in an app at all?"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:387
+msgid "It probably runs on X11 without IBus support"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:388
+msgid "Typical for snaps or flatpaks that force X11 (e.g. VS Code as a snap). Check with “xlsclients” in a terminal. Fix: use the version from the package repository or start the app natively on Wayland (--enable-wayland-ime)."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:398
+msgid "Learned"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:400
+msgid "Frequently used"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:401
+#, c-format
+msgid "What you choose often moves up in the suggestions, even ahead of better matching names. Weights halve after %d days without use. You can adjust them here; 0 or 🗑 removes an emoji."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:420
+msgid "The engine is not running"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:421
+msgid "Showing the last saved state."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:426
+msgid "Nothing learned yet"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:436
+msgid "Forget"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:446
+msgid "Refresh"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:449
+msgid "Forget everything"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:452
+msgid "Reset learned emoji?"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:453
+msgid "All weights are deleted. The suggestions are back in their default order."
+msgstr ""
+
+#: extension/gnome/prefsUi.js:456
+msgid "Reset"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:477
+msgid "System language"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:480
+msgid "Language"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:481
+msgid "Applies to the menu and the popup immediately and to this window when reopened"
+msgstr ""

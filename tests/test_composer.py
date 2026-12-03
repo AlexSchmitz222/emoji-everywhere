@@ -37,7 +37,7 @@ class T(unittest.TestCase):
         self.c = Composer(EmojiIndex(DATA), self.ui)
 
     def type(self, text):
-        """Tippt Text; nicht verschluckte Zeichen landen wie in einer App im Output."""
+        """Types text; characters not consumed end up in the output, as in an app."""
         for ch in text:
             if not self.c.process(ch, ch, False):
                 self.ui.out += ch
@@ -63,7 +63,7 @@ class T(unittest.TestCase):
     def test_arrows_and_tab(self):
         self.type(':f')
         self.type('i')
-        self.key('Down')  # nur 1 Treffer -> wrap
+        self.key('Down')  # only 1 match -> wrap
         self.key('Tab')
         self.assertEqual(self.ui.out, '🔥')
 
@@ -98,7 +98,7 @@ class T(unittest.TestCase):
         self.key('BackSpace')
         self.key('BackSpace')
         self.assertTrue(self.c.active)
-        self.key('BackSpace')  # löscht den Doppelpunkt
+        self.key('BackSpace')  # deletes the colon
         self.assertFalse(self.c.active)
         self.assertEqual(self.ui.out, '')
 
@@ -122,13 +122,13 @@ class T(unittest.TestCase):
         self.assertEqual(self.ui.cursor, 1)
         self.assertTrue(c.process(None, 'Left', False))
         self.assertEqual(self.ui.cursor, 0)
-        self.assertTrue(c.process(None, 'Left', False))   # wrap ans Ende
+        self.assertTrue(c.process(None, 'Left', False))   # wrap to the end
         self.assertEqual(self.ui.cursor, 2)
         self.assertTrue(c.active)
 
     def test_vertical_left_right_move_cursor(self):
         self.type(':jo')
-        self.assertFalse(self.key('Left'))   # Taste geht an die App
+        self.assertFalse(self.key('Left'))   # the key goes to the app
         self.assertFalse(self.c.active)
         self.assertEqual(self.ui.out, ':jo')
 
@@ -153,7 +153,7 @@ class T(unittest.TestCase):
         ix = EmojiIndex([['😓', ['sweat'], []], ['😅', ['sweat_smile'], []]])
         self.assertEqual(ix.search('swe')[0][0], '😓')
         self.assertEqual(ix.search('swe', {'😅': 2})[0][0], '😅')
-        # exakt ausgeschrieben gewinnt trotzdem der exakte Treffer
+        # written out exactly, the exact match still wins
         self.assertEqual(ix.search('sweat', {'😅': 2})[0][0], '😓')
 
     def test_picking_teaches(self):
@@ -170,8 +170,8 @@ class T(unittest.TestCase):
 
 
 class FakeApp:
-    """Simulierte App mit Textpuffer: nicht verschluckte Tasten wirken auf den
-    Text, danach wird der Text um den Cursor gemeldet (wie IBus surrounding)."""
+    """Simulated app with a text buffer: keys not consumed act on the text, then the
+    text around the cursor is reported (like IBus surrounding text)."""
 
     def __init__(self, ix, surrounding=True):
         self.text, self.cur = '', 0
@@ -179,13 +179,13 @@ class FakeApp:
         self.surrounding = surrounding
         self.c = Composer(ix, self)
 
-    # UI-Schnittstelle
+    # UI interface
     def commit(self, t):
         self.text = self.text[:self.cur] + t + self.text[self.cur:]
         self.cur += len(t)
 
     def delete_before(self, n):
-        assert n <= self.cur, 'würde mehr löschen als vor dem Cursor steht'
+        assert n <= self.cur, 'would delete more than there is before the cursor'
         self.text = self.text[:self.cur - n] + self.text[self.cur:]
         self.cur -= n
 
@@ -195,7 +195,7 @@ class FakeApp:
     def hide(self):
         self.preedit, self.cands = None, []
 
-    # Tippen
+    # typing
     def _report(self):
         if self.surrounding:
             self.c.on_surrounding(self.text[:self.cur], self.text[self.cur:])
@@ -242,7 +242,7 @@ class ReopenTest(unittest.TestCase):
         self.assertEqual((a.text, a.popup), ('hi :jo ', []))
         a.key('BackSpace')
         self.assertEqual(a.popup, ['😂'])
-        self.assertIsNone(a.preedit)          # Text steht schon da, kein Vorschautext
+        self.assertIsNone(a.preedit)          # the text is already there, no preedit
         a.key('Return')
         self.assertEqual(a.text, 'hi 😂')
         self.assertEqual(a.popup, [])
@@ -250,22 +250,22 @@ class ReopenTest(unittest.TestCase):
     def test_click_does_not_reopen(self):
         a = self.app()
         a.type(':fi x')
-        a.click(3)                           # hinter ":fi" - ein Klick ist kein Tippen
+        a.click(3)                           # behind ":fi" - a click is no typing
         self.assertEqual(a.popup, [])
 
     def test_opening_file_with_word_at_cursor_does_not_open(self):
         a = self.app()
-        a.c.reset()                          # Fokus auf neues Dokument
+        a.c.reset()                          # focus on a new document
         a.text, a.cur = 'Daumen :thu und so', 11
         a._report()
         self.assertEqual(a.popup, [])
         a.key('End')
-        self.assertEqual(a.popup, [])        # Cursor am Ende, nicht an einem :wort
+        self.assertEqual(a.popup, [])        # cursor at the end, not at a :word
 
     def test_arrow_back_to_word_end_reopens(self):
         a = self.app()
         a.type(':fi x')
-        a.key('Left')                        # ":fi |x" -> kein :wort direkt davor
+        a.key('Left')                        # ":fi |x" -> no :word right before
         self.assertEqual(a.popup, [])
         a.key('Left')                        # ":fi| x"
         self.assertEqual(a.popup, ['🔥'])
@@ -276,7 +276,7 @@ class ReopenTest(unittest.TestCase):
         a = self.app()
         a.type('ab')
         a.key('Left')
-        a.type(':')                          # ":" mitten im Wort -> kein Popup
+        a.type(':')                          # ":" in the middle of a word -> no popup
         self.assertEqual(a.popup, [])
 
     def test_cursor_inside_word_does_not_reopen(self):
@@ -291,8 +291,8 @@ class ReopenTest(unittest.TestCase):
         a.type(':swe ')
         a.key('BackSpace')
         self.assertEqual(a.popup, ['😓', '😅'])
-        a.type('at_')                        # Text geht an die App, Liste läuft mit
-        self.assertEqual(a.popup[0], '😅')   # (😓 nur noch als Tippfehler-Treffer dahinter)
+        a.type('at_')                        # the text goes to the app, the list follows
+        self.assertEqual(a.popup[0], '😅')   # (😓 only as a typo match behind it)
         a.key('Return')
         self.assertEqual(a.text, '😅')
 
@@ -308,12 +308,12 @@ class ReopenTest(unittest.TestCase):
         a.type(':jo')
         a.key('Escape')
         self.assertEqual((a.text, a.popup), (':jo', []))
-        a.type('y')                          # selbes Wort -> bleibt zu
+        a.type('y')                          # same word -> stays closed
         self.assertEqual((a.text, a.popup), (':joy', []))
         a.key('BackSpace')
         self.assertEqual(a.popup, [])
-        a.type(' ')                          # Wort verlassen
-        a.key('BackSpace')                   # wieder rein -> darf wieder aufgehen
+        a.type(' ')                          # word left
+        a.key('BackSpace')                   # back in -> may open again
         self.assertEqual(a.popup, ['😂'])
 
     def test_esc_in_reopened_popup(self):
@@ -332,7 +332,7 @@ class ReopenTest(unittest.TestCase):
         a.key('BackSpace')
         a.key('Right')
         self.assertEqual(a.cursor, 1)
-        self.assertEqual(a.text, ':swe')     # Cursor in der App nicht bewegt
+        self.assertEqual(a.text, ':swe')     # cursor in the app not moved
         a.key('Return')
         self.assertEqual(a.text, '😅')
 
@@ -372,25 +372,25 @@ class VariantTest(unittest.TestCase):
         a = self.app()
         a.type(':thu')
         self.assertEqual(a.popup[:2], ['👍', '👎'])
-        self.assertIsNone(a.hint)                       # › in der Liste reicht
+        self.assertIsNone(a.hint)                       # › in the list is enough
 
     def test_right_opens_variants_enter_picks(self):
         a = self.app()
         a.type(':thu')
         a.key('Right')
         self.assertEqual(a.popup, ['👍', '👍🏻', '👍🏼', '👍🏽', '👍🏾', '👍🏿'])
-        self.assertEqual(a.hint, '← zurück')
-        self.assertEqual([c for _, c in a.cands][3], 'mittel')
+        self.assertEqual(a.hint, '← back')
+        self.assertEqual([c for _, c in a.cands][3], 'medium')
         a.key('Down'); a.key('Down'); a.key('Down')
         a.key('Return')
         self.assertEqual(a.text, '👍🏽')
-        self.assertIn('👍', a.c.usage.scores())          # gelernt wird das neutrale
+        self.assertIn('👍', a.c.usage.scores())          # the neutral one is learned
         self.assertNotIn('👍🏽', a.c.usage.scores())
 
     def test_left_goes_back_keeps_selection(self):
         a = self.app()
         a.type(':thu')
-        a.key('Down')                                   # 👎 gewählt
+        a.key('Down')                                   # 👎 selected
         a.key('Right')
         self.assertEqual(a.popup[0], '👎')
         a.key('Left')
@@ -409,10 +409,10 @@ class VariantTest(unittest.TestCase):
     def test_last_variant_preselected(self):
         a = self.app()
         a.type(':thu')
-        a.key('Right'); a.key('Up')                     # wrap ans Ende: 👍🏿
+        a.key('Right'); a.key('Up')                     # wrap to the end: 👍🏿
         a.key('Return')
         a.type(' :thu')
-        self.assertEqual(a.popup[0], '👍')              # Hauptliste bleibt neutral
+        self.assertEqual(a.popup[0], '👍')              # the main list stays neutral
         a.key('Right')
         self.assertEqual(a.popup[a.cursor], '👍🏿')
 
@@ -432,7 +432,7 @@ class VariantTest(unittest.TestCase):
             a.key('Down')
         a.key('Up'); a.key('Up'); a.key('Up')
         a.key('Right')
-        self.assertEqual(a.hint, '← zurück')
+        self.assertEqual(a.hint, '← back')
         a.c.show_hint = False
         a.key('Down')
         self.assertIsNone(a.hint)
@@ -442,8 +442,8 @@ class VariantTest(unittest.TestCase):
         a.type(':thu')
         self.assertIsNone(a.hint)
         a.key('Up')
-        self.assertEqual(a.hint, '↓ zurück')
-        a.key('Right'); a.key('Right')                  # in der Leiste: ←/→ wählen
+        self.assertEqual(a.hint, '↓ back')
+        a.key('Right'); a.key('Right')                  # in the bar: ←/→ select
         a.key('Return')
         self.assertEqual(a.text, '👍🏼')
 
@@ -470,8 +470,8 @@ class PrivateTest(unittest.TestCase):
         a.type(':thu')
         a.key('Right'); a.key('Down')
         a.key('Return')
-        self.assertEqual(a.text, '👍🏻')               # funktioniert ...
-        self.assertEqual(a.c.usage.scores(), {})        # ... merkt sich aber nichts
+        self.assertEqual(a.text, '👍🏻')               # works ...
+        self.assertEqual(a.c.usage.scores(), {})        # ... but remembers nothing
         self.assertEqual(a.c.variant_pref, {})
 
 
@@ -479,7 +479,7 @@ TONES5 = ['\U0001F3FB', '\U0001F3FC', '\U0001F3FD', '\U0001F3FE', '\U0001F3FF']
 RUN, RUN_W, RUN_M = '🏃', '🏃\u200d♀️', '🏃\u200d♂️'
 FORM_DATA = [
     [RUN, ['runner'], [], [RUN + t for t in TONES5],
-     [[RUN, 'Person'], [RUN_W, 'Frau'], [RUN_M, 'Mann']]],
+     [[RUN, 'person'], [RUN_W, 'woman'], [RUN_M, 'man']]],
     [RUN_W, ['woman_running'], [], ['🏃' + t + '\u200d♀️' for t in TONES5]],
     [RUN_M, ['man_running'], [], ['🏃' + t + '\u200d♂️' for t in TONES5]],
     ['🍙', ['rice_ball'], []],
@@ -498,6 +498,17 @@ class FormTest(unittest.TestCase):
         self.assertEqual(a.popup, [RUN])
         self.assertTrue(a.c.has_more(RUN))
 
+    def test_visible_texts_are_translated(self):
+        german = {'person': 'Person', 'woman': 'Frau', 'man': 'Mann', 'medium': 'mittel',
+                  'red hair': 'rote Haare', '← back': '← zurück'}
+        a = self.app()
+        a.c.translate = lambda s: german.get(s, s)
+        a.type(':run')
+        a.key('Right')
+        self.assertEqual([c for _, c in a.cands], ['Person', 'Frau', 'Mann'])
+        self.assertEqual(a.hint, '← zurück')
+        self.assertEqual(a.c._form_label('woman, red hair'), 'Frau, rote Haare')
+
     def test_form_found_directly_by_name(self):
         a = self.app()
         a.type(':woman_r')
@@ -506,19 +517,19 @@ class FormTest(unittest.TestCase):
     def test_two_levels_and_back(self):
         a = self.app()
         a.type(':run')
-        a.key('Right')                                   # Stufe 1: Formen
+        a.key('Right')                                   # level 1: forms
         self.assertEqual(a.popup, [RUN, RUN_W, RUN_M])
-        self.assertEqual([c for _, c in a.cands], ['Person', 'Frau', 'Mann'])
-        self.assertEqual(a.hint, '← zurück')
-        a.key('Down')                                    # Frau
+        self.assertEqual([c for _, c in a.cands], ['person', 'woman', 'man'])
+        self.assertEqual(a.hint, '← back')
+        a.key('Down')                                    # woman
         self.assertTrue(a.c.has_more(RUN_W))
-        a.key('Right')                                   # Stufe 2: Hautfarben der Frau
+        a.key('Right')                                   # level 2: skin tones of the woman
         self.assertEqual(a.popup[0], RUN_W)
         self.assertEqual(len(a.popup), 6)
         self.assertFalse(a.c.has_more(a.popup[1]))
-        a.key('Left')                                    # zurück zu den Formen, Frau gewählt
+        a.key('Left')                                    # back to the forms, woman selected
         self.assertEqual(a.popup[a.cursor], RUN_W)
-        a.key('Left')                                    # zurück zur Liste
+        a.key('Left')                                    # back to the list
         self.assertEqual(a.popup, [RUN])
         self.assertIsNone(a.hint)
 
@@ -526,20 +537,20 @@ class FormTest(unittest.TestCase):
         a = self.app()
         a.type(':run')
         a.key('Right'); a.key('Down'); a.key('Right')
-        a.key('Down'); a.key('Down'); a.key('Down')      # mittel
+        a.key('Down'); a.key('Down'); a.key('Down')      # medium
         a.key('Return')
         self.assertEqual(a.text, '🏃\U0001F3FD\u200d♀️')
         self.assertEqual(list(a.c.usage.scores()), [RUN])
         a.type(' :run')
         a.key('Right')
-        self.assertEqual(a.popup[a.cursor], RUN_W)       # Form vorausgewählt
+        self.assertEqual(a.popup[a.cursor], RUN_W)       # form preselected
         a.key('Right')
-        self.assertEqual(a.popup[a.cursor], '🏃\U0001F3FD\u200d♀️')  # Hautfarbe auch
+        self.assertEqual(a.popup[a.cursor], '🏃\U0001F3FD\u200d♀️')  # skin tone too
 
     def test_pick_form_without_tone(self):
         a = self.app()
         a.type(':run')
-        a.key('Right'); a.key('Up')                      # wrap: Mann
+        a.key('Right'); a.key('Up')                      # wrap: man
         a.key('Return')
         self.assertEqual(a.text, RUN_M)
 
@@ -594,7 +605,7 @@ class EmoticonTest(unittest.TestCase):
         a.type('ich <3')
         a.key('BackSpace')
         self.assertEqual(a.text, 'ich <3')
-        a.type('0 Leute')                               # wollte eigentlich "<30"
+        a.type('0 Leute')                               # actually meant "<30"
         self.assertEqual(a.text, 'ich <30 Leute')
 
     def test_after_revert_next_heart_converts(self):
@@ -602,14 +613,14 @@ class EmoticonTest(unittest.TestCase):
         a.type('<3')
         a.key('BackSpace')
         self.assertEqual(a.text, '<3')
-        a.type('<3')                                    # direkt dahinter
+        a.type('<3')                                    # right behind it
         self.assertEqual(a.text, '<3❤️')
-        a.type(' <3')                                   # und mit Leerzeichen
+        a.type(' <3')                                   # and with a space
         self.assertEqual(a.text, '<3❤️ ❤️')
 
     def test_raw_emoticon_after_letter_does_not_enable_next(self):
         a = self.app()
-        a.type('x<3<3')                                 # x<3 blieb roh -> zweites auch
+        a.type('x<3<3')                                 # x<3 stayed raw -> the second one too
         self.assertEqual(a.text, 'x<3<3')
         a = self.app()
         a.type('x<3:) ')
@@ -634,22 +645,22 @@ class EmoticonTest(unittest.TestCase):
         self.assertEqual(a.text, 'na 🙂')
         a.key('BackSpace')
         self.assertEqual(a.text, 'na :)')
-        a.key('BackSpace')                              # zweites Backspace löscht normal
+        a.key('BackSpace')                              # a second Backspace deletes normally
         self.assertEqual(a.text, 'na :')
 
     def test_letter_emoticon_revert_not_reconverted(self):
         a = self.app()
         a.type(':D ')
         self.assertEqual(a.text, '😄 ')
-        a.key('BackSpace'); a.key('BackSpace')          # Leerzeichen weg, dann rückgängig
+        a.key('BackSpace'); a.key('BackSpace')          # space gone, then undo
         self.assertEqual(a.text, ':D')
         a.type(' ')
-        self.assertEqual(a.text, ':D ')                 # nicht gleich wieder ersetzen
+        self.assertEqual(a.text, ':D ')                 # do not replace again right away
 
     def test_letter_emoticons_wait_for_word_end(self):
         a = self.app()
         a.type(':Daten')
-        self.assertTrue(a.c.active)                     # noch normale :-Eingabe
+        self.assertTrue(a.c.active)                     # still a normal :-input
         a.key('Escape')
         self.assertEqual(a.text, ':Daten')
 
@@ -668,7 +679,7 @@ class EmoticonTest(unittest.TestCase):
         a = self.app(surrounding=False)
         a.type('hi ;) ')
         self.assertEqual(a.text, 'hi ;) ')
-        a.type(':D ')                                   # läuft im Vorschautext: geht auch so
+        a.type(':D ')                                   # runs in the preedit: works this way too
         self.assertEqual(a.text, 'hi ;) 😄 ')
 
     def test_names_still_work(self):
@@ -689,18 +700,18 @@ class CustomCodesTest(unittest.TestCase):
 class FuzzyTest(unittest.TestCase):
     def test_one_edit(self):
         from composer import fuzzy_prefix
-        self.assertTrue(fuzzy_prefix('smiel', 'smile'))     # vertauscht
-        self.assertTrue(fuzzy_prefix('thmbs', 'thumbsup'))  # fehlt
-        self.assertTrue(fuzzy_prefix('fiire', 'fire'))      # zu viel
-        self.assertTrue(fuzzy_prefix('hexr', 'heart'))      # ersetzt
-        self.assertFalse(fuzzy_prefix('herz', 'heart'))     # zwei Fehler sind zu viel
+        self.assertTrue(fuzzy_prefix('smiel', 'smile'))     # swapped
+        self.assertTrue(fuzzy_prefix('thmbs', 'thumbsup'))  # missing
+        self.assertTrue(fuzzy_prefix('fiire', 'fire'))      # extra
+        self.assertTrue(fuzzy_prefix('hexr', 'heart'))      # replaced
+        self.assertFalse(fuzzy_prefix('herz', 'heart'))     # two mistakes are too many
         self.assertFalse(fuzzy_prefix('xyzw', 'heart'))
 
     def test_fuzzy_ranks_last_and_can_be_off(self):
         ix = EmojiIndex(DATA)
         self.assertEqual(ix.search('smiel')[0][0], '😄')
         self.assertEqual(ix.search('smiel', fuzzy=False), [])
-        self.assertEqual(ix.search('smi')[0][0], '😄')       # unter 4 Zeichen kein Fuzzy nötig
+        self.assertEqual(ix.search('smi')[0][0], '😄')       # under 4 characters no fuzzy needed
         self.assertEqual(ix.search('fir', fuzzy=True)[0][0], '🔥')
 
 
@@ -718,7 +729,7 @@ class UsageTest(unittest.TestCase):
         u.record('😅')
         u.record('😅')
         self.assertAlmostEqual(u.scores()['😅'], 2.0)
-        t[0] += 14 * 86400  # eine Halbwertszeit später
+        t[0] += 14 * 86400  # one half-life later
         self.assertAlmostEqual(u.scores()['😅'], 1.0)
         u.record('😅')
         self.assertAlmostEqual(u.scores()['😅'], 2.0)
@@ -729,7 +740,7 @@ class UsageTest(unittest.TestCase):
 
 
 class RealDataTest(unittest.TestCase):
-    """Mit den echten Emoji-Daten (übersprungen, wenn IBus-Wörterbücher fehlen)."""
+    """With the real emoji data (skipped if the IBus dictionaries are missing)."""
 
     @classmethod
     def setUpClass(cls):
@@ -737,7 +748,7 @@ class RealDataTest(unittest.TestCase):
             import emojidb
             cls.ix = EmojiIndex(emojidb.build(['en', 'de']))
         except Exception as err:  # pragma: no cover
-            raise unittest.SkipTest(f'keine Emoji-Daten: {err}')
+            raise unittest.SkipTest(f'no emoji data: {err}')
 
     def test_sweat_smile_example(self):
         self.assertEqual(self.ix.search('swe')[0][0], '😓')
@@ -753,7 +764,7 @@ class RealDataTest(unittest.TestCase):
         t = time.perf_counter()
         for q in ('smiel', 'thubms', 'xyzq', 'herz', 'sweat'):
             self.ix.search(q)
-        self.assertLess((time.perf_counter() - t) / 5, 0.03)  # < 30 ms pro Tastendruck
+        self.assertLess((time.perf_counter() - t) / 5, 0.03)  # < 30 ms per key press
 
 
 if __name__ == '__main__':

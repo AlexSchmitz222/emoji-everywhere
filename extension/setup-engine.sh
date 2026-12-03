@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Liegt in der installierten Extension und meldet die mitgelieferte IBus-Engine an:
-#   bash ~/.local/share/gnome-shell/extensions/<uuid>/setup-engine.sh           anmelden
-#   bash ~/.local/share/gnome-shell/extensions/<uuid>/setup-engine.sh --remove  abmelden
-# Nur die IBus-Komponenten-Datei braucht root (und nur, wenn sie sich ändert).
+# Lives in the installed extension and registers the bundled IBus engine:
+#   bash ~/.local/share/gnome-shell/extensions/<uuid>/setup-engine.sh           register
+#   bash ~/.local/share/gnome-shell/extensions/<uuid>/setup-engine.sh --remove  unregister
+# Only the IBus component file needs root (and only when it changes).
+# Messages follow the language chosen in the preferences (catalog in locale/).
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,13 +15,34 @@ UUID="$(meta uuid)"
 VERSION="$(meta version-name)"
 ENGINE="$DIR/engine/engine.py"
 SCHEMA_DIR="$DIR/schemas"
+SCHEMA_ID=org.gnome.shell.extensions.emoji-everywhere
 SOURCES="$(gsettings get org.gnome.desktop.input-sources sources)"
 
-as_root() {  # sudo im Terminal, sonst grafische Abfrage über pkexec
+# The engine reads the schema from <extension>/schemas and needs it compiled
+[ -f "$SCHEMA_DIR/gschemas.compiled" ] || glib-compile-schemas "$SCHEMA_DIR" 2>/dev/null || true
+
+# Language of the messages: the "language" setting, '' = system language
+LANG_SETTING="$(gsettings --schemadir "$SCHEMA_DIR" get "$SCHEMA_ID" language 2>/dev/null || true)"
+LANG_SETTING="${LANG_SETTING//\'/}"
+[ -n "$LANG_SETTING" ] && export LANGUAGE="$LANG_SETTING"
+export TEXTDOMAINDIR="$DIR/locale"
+
+t() {  # t '<text>': translated text (marked texts are listed in core/engineText.js)
+  if command -v gettext >/dev/null; then gettext -d "$UUID" "$1"; else printf '%s' "$1"; fi
+}
+say() {  # say '<format>' [args…]: translated line with %s placeholders
+  local fmt
+  fmt="$(t "$1")"
+  shift
+  # shellcheck disable=SC2059  # the format is our own (translated) text
+  printf "$fmt\n" "$@"
+}
+
+as_root() {  # sudo in a terminal, otherwise a graphical prompt via pkexec
   if [ -t 0 ] || sudo -n true 2>/dev/null; then sudo "$@"; else pkexec "$@"; fi
 }
 
-remove_from() {  # remove_from <schema> <key> <eintrag-als-python-literal>
+remove_from() {  # remove_from <schema> <key> <entry as a Python literal>
   local cur new
   cur="$(gsettings get "$1" "$2")"
   new="$(python3 - "$cur" "$3" <<'PY'
@@ -36,7 +58,7 @@ PY
 if [ "${1:-}" = "--remove" ]; then
   remove_from org.gnome.desktop.input-sources sources "('ibus', 'emoji-everywhere')"
   if [ -e "$XML" ]; then
-    echo "→ Entferne $XML (root)"
+    printf '→ '; say 'Removing %s (needs root)' "$XML"
     as_root rm -f "$XML"
     ibus write-cache || true
   fi
@@ -44,17 +66,15 @@ if [ "${1:-}" = "--remove" ]; then
   exit 0
 fi
 
-[ -f "$ENGINE" ] || { echo "✗ $ENGINE fehlt – setup-engine.sh aus der installierten Extension starten." >&2; exit 1; }
+[ -f "$ENGINE" ] || { printf '✗ ' >&2; say '%s is missing. Run setup-engine.sh from the installed extension.' "$ENGINE" >&2; exit 1; }
 
-# Die Engine liest das Schema aus <extension>/schemas und braucht es kompiliert
-[ -f "$SCHEMA_DIR/gschemas.compiled" ] || glib-compile-schemas "$SCHEMA_DIR"
-
-# Tastaturlayout von der ersten xkb-Quelle übernehmen (z. B. 'de' oder 'de+nodeadkeys')
+# Keyboard layout of the first xkb source (e.g. 'de' or 'de+nodeadkeys')
 LAYOUT="$(grep -oP "\('xkb', '\K[^']+" <<<"$SOURCES" | head -n1 || true)"
 LAYOUT="${LAYOUT:-de}"
 XKB_LAYOUT="${LAYOUT%%+*}"
 XKB_VARIANT=""
 [[ "$LAYOUT" == *+* ]] && XKB_VARIANT="${LAYOUT#*+}"
+LAYOUT_TEXT="$XKB_LAYOUT${XKB_VARIANT:+ ($XKB_VARIANT)}"
 
 TMP_XML="$(mktemp)"
 trap 'rm -f "$TMP_XML"' EXIT
@@ -67,13 +87,13 @@ cat >"$TMP_XML" <<EOF
   <version>$VERSION</version>
   <author>local</author>
   <license>GPL-2.0-or-later</license>
-  <homepage></homepage>
+  <homepage>$(meta url)</homepage>
   <textdomain></textdomain>
   <engines>
     <engine>
       <name>emoji-everywhere</name>
       <longname>Emoji Everywhere</longname>
-      <description>:name tippen für Emoji</description>
+      <description>$(t 'Type :name for emoji')</description>
       <language>other</language>
       <license>GPL-2.0-or-later</license>
       <author>local</author>
@@ -88,27 +108,27 @@ cat >"$TMP_XML" <<EOF
 EOF
 
 if cmp -s "$TMP_XML" "$XML"; then
-  echo "→ IBus-Komponente unverändert (Layout: $XKB_LAYOUT${XKB_VARIANT:+ ($XKB_VARIANT)})"
+  printf '→ '; say 'IBus component unchanged (layout: %s)' "$LAYOUT_TEXT"
 else
-  echo "→ Schreibe $XML (root, Layout: $XKB_LAYOUT${XKB_VARIANT:+ ($XKB_VARIANT)})"
+  printf '→ '; say 'Writing %s (needs root, layout: %s)' "$XML" "$LAYOUT_TEXT"
   as_root install -m 644 "$TMP_XML" "$XML"
   ibus write-cache || true
 fi
 
-# Alte config.json (vor der Extension) einmalig übernehmen
+# Take over an old config.json (from before the extension) once
 OLD_CFG="$HOME/.config/emoji-everywhere/config.json"
 if [ -f "$OLD_CFG" ]; then
   LANGS="$(python3 -c 'import json,sys; print(repr(json.load(open(sys.argv[1])).get("languages") or ["en","de"]))' "$OLD_CFG" 2>/dev/null || true)"
   if [ -n "$LANGS" ]; then
-    echo "→ Übernehme Sprachen aus alter config.json: $LANGS"
-    gsettings --schemadir "$SCHEMA_DIR" set org.gnome.shell.extensions.emoji-everywhere languages "$LANGS"
+    printf '→ '; say 'Taking over the languages from the old config.json: %s' "$LANGS"
+    gsettings --schemadir "$SCHEMA_DIR" set "$SCHEMA_ID" languages "$LANGS"
   fi
-  mv "$OLD_CFG" "$OLD_CFG.migriert"
+  mv "$OLD_CFG" "$OLD_CFG.migrated"
 fi
 
 if ! gnome-extensions enable "$UUID" 2>/dev/null; then
-  # Shell kennt die Extension noch nicht (Wayland: erst nach Neu-Anmelden),
-  # also direkt in die Liste der aktivierten Extensions eintragen.
+  # The Shell does not know the extension yet (Wayland: only after logging in again),
+  # so add it to the list of enabled extensions directly.
   ENABLED="$(gsettings get org.gnome.shell enabled-extensions)"
   NEW="$(python3 - "$ENABLED" "$UUID" <<'PY'
 import ast, sys
@@ -121,12 +141,12 @@ PY
   gsettings set org.gnome.shell enabled-extensions "$NEW"
 fi
 
-echo "→ IBus neu starten (lädt die Engine neu)"
+printf '→ '; say 'Restarting IBus (reloads the engine)'
 ibus restart || true
 sleep 2
 
 if ! grep -q "'emoji-everywhere'" <<<"$SOURCES"; then
-  echo "→ Füge 'Emoji Everywhere' als erste Eingabequelle hinzu"
+  printf '→ '; say 'Adding Emoji Everywhere as the first input source'
   NEW="$(python3 - "$SOURCES" <<'PY'
 import ast, sys
 src = ast.literal_eval(sys.argv[1].replace("@a(ss) ", ""))
@@ -137,20 +157,16 @@ PY
   gsettings set org.gnome.desktop.input-sources sources "$NEW"
 fi
 
-cat <<EOF
-
-✅ Fertig. Wähle oben rechts in der Leiste die Eingabequelle 🙂
-   (oder wechsle mit Super+Leertaste) und tippe z. B. :thu
-
-Die Engine läuft sofort. Die Shell-Extension (Schnelleinstellungen,
-Ausnahmen pro App) lädt GNOME unter Wayland erst nach dem nächsten
-Ab- und Anmelden. Falls sie danach nicht aktiv ist:
-  gnome-extensions enable $UUID
-Einstellungen: gnome-extensions prefs $UUID
-EOF
+echo
+printf '✅ '; say 'Done. Choose the input source 🙂 in the top bar (or switch with Super+Space) and type e.g. :thu'
+echo
+say 'The engine runs right away. On Wayland, GNOME loads the Shell extension (Quick Settings, exceptions per app) after you log out and back in. If it is not active then:'
+echo "  gnome-extensions enable $UUID"
+say 'Preferences:'
+echo "  gnome-extensions prefs $UUID"
 
 if grep -q "typing-booster" <<<"$SOURCES"; then
   echo
-  echo "Hinweis: ibus-typing-booster ist noch als Eingabequelle aktiv."
-  echo "Entfernen: Einstellungen → Tastatur → Eingabequellen"
+  say 'Note: ibus-typing-booster is still an input source.'
+  say 'Remove it in Settings → Keyboard → Input Sources.'
 fi

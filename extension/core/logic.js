@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Desktop-neutraler Kern für Extension und Einstellungen: nur Entscheidungen,
-// Regeln und Berechnungen. KEINE gi://- oder resource://-Importe, damit dieselbe
-// Logik auch für ein anderes Frontend (z. B. KDE Plasma) taugt und sich mit node
-// testen lässt (tests/core.test.mjs). Plattformzugriffe stecken in platform.js.
+// Desktop-neutral core of the extension and its preferences: decisions, rules and
+// calculations only. NO gi:// or resource:// imports, so the same logic would serve
+// another frontend (e.g. KDE Plasma) and can be tested with node (tests/core.test.mjs).
+// System access goes through the adapter in gnome/platform.js.
+
+import {_, format} from './i18n.js';
 
 export const ENGINE_ID = 'emoji-everywhere';
 export const DBUS = Object.freeze({
@@ -11,34 +13,34 @@ export const DBUS = Object.freeze({
     path: '/io/github/EmojiEverywhere',
     iface: 'io.github.EmojiEverywhere',
 });
-/** An die Engine gemeldet, wenn ein Eingabefeld der Desktop-Shell selbst den Fokus hat. */
+/** Reported to the engine while a text field of the desktop shell itself has the focus. */
 export const SHELL_ENTRY = ':shell-entry';
-export const HALF_LIFE_DAYS = 14;  // wie in composer.py
+export const HALF_LIFE_DAYS = 14;  // as in composer.py
 export const MAX_RESTARTS_PER_MIN = 3;
 
-// ------------------------------------------------------------ Fokus / Engine
+// ------------------------------------------------------------ Focus / engine
 
-/** Was der Engine als "fokussierte App" gemeldet wird. */
+/** What is reported to the engine as the "focused app". */
 export function focusReport({inShellEntry, appId}) {
     return inShellEntry ? SHELL_ENTRY : (appId ?? '');
 }
 
 /**
- * Soll die Eingabequelle neu aktiviert werden? Gibt den Grund zurück oder null.
- * ourSourceActive: Die Desktop-Shell zeigt unsere Eingabequelle als aktiv.
- * globalEngine: Engine, die IBus tatsächlich nutzt (null = unbekannt).
+ * Should the input source be activated again? Returns the reason (for the log) or null.
+ * ourSourceActive: the desktop shell shows our input source as active.
+ * globalEngine: the engine IBus actually uses (null = unknown).
  */
 export function reactivationReason({ourSourceActive, engineRunning, globalEngine}) {
     if (!ourSourceActive)
-        return null;  // Nutzer hat bewusst etwas anderes gewählt
+        return null;  // the user chose something else on purpose
     if (!engineRunning)
-        return 'Engine läuft nicht';
+        return 'engine not running';
     if (globalEngine !== ENGINE_ID)
-        return `IBus nutzt ${globalEngine ?? '?'} statt ${ENGINE_ID}`;
+        return `IBus uses ${globalEngine ?? '?'} instead of ${ENGINE_ID}`;
     return null;
 }
 
-/** Rate-Limit für Neu-Aktivierungen. Gibt {allowed, restarts} mit bereinigter Liste zurück. */
+/** Rate limit for reactivations. Returns {allowed, restarts} with the pruned list. */
 export function allowRestart(restarts, nowUs, max = MAX_RESTARTS_PER_MIN) {
     const recent = restarts.filter(t => nowUs - t < 60 * 1e6);
     if (recent.length >= max)
@@ -47,42 +49,42 @@ export function allowRestart(restarts, nowUs, max = MAX_RESTARTS_PER_MIN) {
 }
 
 /**
- * Status für die Einstellungen. configured/active = null heißt: auf diesem Desktop
- * nicht feststellbar (dann wird es nicht bewertet).
- * Rückgabe: {state: 'success'|'warning'|'error', text, action: null|'restart'|'repair'}
+ * Status for the preferences. configured/active = null means: cannot be determined on
+ * this desktop (then it is not judged).
+ * Returns {state: 'success'|'warning'|'error', text, action: null|'restart'|'repair'}
  */
 export function evaluateStatus({running, configured, active, ibusEngine, enabled}) {
     if (!running) {
         return {
             state: 'error',
             text: configured === false
-                ? 'Läuft nicht und ist nicht als Eingabequelle eingerichtet (tools/build.sh install oder setup-engine.sh ausführen).'
-                : 'Läuft nicht. Ein IBus-Neustart startet sie wieder.',
+                ? _('Not running and not set up as an input source (run tools/build.sh install or setup-engine.sh).')
+                : _('Not running. Restarting IBus starts it again.'),
             action: configured === false ? null : 'restart',
         };
     }
     if (active === false) {
         return {
             state: 'warning',
-            text: 'Läuft, aber 🙂 ist nicht die aktive Eingabequelle. Bitte umschalten (GNOME: Super+Leertaste).',
+            text: _('Running, but 🙂 is not the active input source. Please switch (GNOME: Super+Space).'),
             action: null,
         };
     }
     if (ibusEngine && ibusEngine !== ENGINE_ID) {
         return {
             state: 'error',
-            text: `IBus nutzt gerade „${ibusEngine}“ statt Emoji Everywhere – Vorschläge kommen so nicht an.`,
+            text: format(_('IBus is using “%s” instead of Emoji Everywhere, so no suggestions appear.'), ibusEngine),
             action: 'repair',
         };
     }
     if (!enabled)
-        return {state: 'warning', text: 'Läuft, Vorschläge sind aber ausgeschaltet.', action: null};
-    return {state: 'success', text: 'Läuft und ist aktiv.', action: null};
+        return {state: 'warning', text: _('Running, but suggestions are turned off.'), action: null};
+    return {state: 'success', text: _('Running and active.'), action: null};
 }
 
-// ------------------------------------------------------------ Eigene Kürzel
+// ------------------------------------------------------------ Custom codes
 
-const CODE_RE = /^[\p{L}\p{N}_+-]+$/u;  // wie CODE_RE in engine.py
+const CODE_RE = /^[\p{L}\p{N}_+-]+$/u;  // like CODE_RE in engine.py
 
 /** ":Shrug:" -> "shrug" */
 export function normalizeCode(input) {
@@ -93,12 +95,12 @@ export function isValidCode(code) {
     return CODE_RE.test(code);
 }
 
-/** Darf (code, text) gespeichert werden? oldCode = beim Bearbeiten das bisherige Kürzel. */
+/** May (code, text) be saved? oldCode = the previous code when editing. */
 export function canSaveCode({code, text, codes, oldCode = null}) {
     return isValidCode(code) && text.trim() !== '' && (code === oldCode || !(code in codes));
 }
 
-/** Neue Kürzel-Tabelle nach Speichern (ohne die alte zu verändern). */
+/** New code table after saving (the old one is left unchanged). */
 export function withCode(codes, {code, text, oldCode = null}) {
     const next = {...codes};
     if (oldCode)
@@ -113,14 +115,14 @@ export function withoutCode(codes, code) {
     return next;
 }
 
-// ------------------------------------------------------------ Gelerntes
+// ------------------------------------------------------------ Learned emoji
 
-/** Gewicht nach Halbwertszeit (wie Usage in composer.py). */
+/** Weight after decay with the half-life (like Usage in composer.py). */
 export function decayed(score, ts, nowSec, halfLifeDays = HALF_LIFE_DAYS) {
     return score * 0.5 ** (Math.max(0, nowSec - ts) / (halfLifeDays * 86400));
 }
 
-/** usage.json-Inhalt -> [[emoji, gewicht, name], ...], schwerstes zuerst. */
+/** usage.json content -> [[emoji, weight, name], ...], heaviest first. */
 export function usageItems(raw, nowSec) {
     return Object.entries(raw ?? {}).flatMap(([e, v]) => {
         const [score, ts] = Array.isArray(v) ? v : [v, nowSec];
@@ -131,7 +133,7 @@ export function usageItems(raw, nowSec) {
     }).sort((a, b) => b[1] - a[1]);
 }
 
-/** usage.json-Inhalt mit geändertem Gewicht (<= 0 entfernt). */
+/** usage.json content with a changed weight (<= 0 removes the emoji). */
 export function withWeight(raw, emoji, weight, nowSec) {
     const next = {...raw};
     if (weight <= 0)
@@ -141,26 +143,34 @@ export function withWeight(raw, emoji, weight, nowSec) {
     return next;
 }
 
-// ------------------------------------------------------------ Sprachen & Listen
+// ------------------------------------------------------------ Languages and lists
 
-/** Dateinamen aus /usr/share/ibus/dicts -> Sprachcodes ("emoji-de.dict" -> "de"). */
+/** File names in /usr/share/ibus/dicts -> language codes ("emoji-de.dict" -> "de"). */
 export function languageCodes(fileNames) {
     return fileNames.map(n => n.match(/^emoji-(.+)\.dict$/)?.[1]).filter(Boolean);
 }
 
-/** Anzeigename einer Sprache (Intl ist Teil der JS-Engine, also überall vorhanden). */
-export function languageName(code, uiLocale = 'de') {
+/**
+ * BCP 47 tag of a POSIX locale name, e.g. "de_DE.UTF-8" -> "de-DE"; "C"/"POSIX" -> "en".
+ */
+export function localeTag(posixName) {
+    const tag = (posixName ?? '').split(/[.@]/)[0].replace('_', '-');
+    return !tag || tag === 'C' || tag === 'POSIX' ? 'en' : tag;
+}
+
+/** Display name of a language (Intl is part of the JS engine, so available everywhere). */
+export function languageName(code, uiLocale = 'en') {
     try {
         const name = new Intl.DisplayNames([uiLocale], {type: 'language'}).of(code.replace('_', '-'));
         if (name && name !== code)
             return name;
     } catch {
-        // unbekannter Code
+        // unknown code
     }
     return code;
 }
 
-export function sortByLanguageName(codes, uiLocale = 'de') {
+export function sortByLanguageName(codes, uiLocale = 'en') {
     return [...codes].sort((a, b) =>
         languageName(a, uiLocale).localeCompare(languageName(b, uiLocale), uiLocale));
 }
@@ -173,7 +183,7 @@ export function removed(list, item) {
     return list.filter(x => x !== item);
 }
 
-/** Einträge eines durchsuchbaren Auswahldialogs filtern. */
+/** Filters the entries of a searchable selection dialog. */
 export function matchesQuery({title, subtitle = ''}, query) {
     const q = query.trim().toLowerCase();
     return !q || `${title} ${subtitle}`.toLowerCase().includes(q);

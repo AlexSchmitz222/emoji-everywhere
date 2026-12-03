@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-03
+
+### Added
+
+- English and German: the language of the preferences, the Quick Settings menu, the popup
+  of the engine (hint line, skin tones, forms) and of `setup-engine.sh` can be chosen in
+  the preferences (“System language” by default). English is the source language, German
+  comes as `po/de.po`.
+
+### Changed
+
+- Source code, comments, schema, log messages and README are in English.
+- The setting for the languages of the emoji names is now titled “Emoji name languages”,
+  to keep it apart from the new interface language.
+- Fuzzy search is faster (about 18 ms instead of 45 ms per key press with English and
+  German names).
+
 ## [2.0.1] - 2026-12-02
 
 ### Changed
@@ -39,6 +56,7 @@ First release (`"version": 1`).
 - Extension and engine packed into one ZIP; desktop-neutral core with a GNOME adapter.
 - Engine log with rotation, crashes in their own `crash.log`.
 
+[2.1.0]: https://github.com/AlexSchmitz222/emoji-everywhere/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/AlexSchmitz222/emoji-everywhere/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/AlexSchmitz222/emoji-everywhere/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/AlexSchmitz222/emoji-everywhere/releases/tag/v1.0.0

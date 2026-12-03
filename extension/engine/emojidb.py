@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Emoji-Datenbank: Discord-Kurzcodes + mehrsprachige CLDR-Namen aus IBus.
+"""Emoji database: Discord shortcodes + multilingual CLDR names from IBus.
 
-* ``data/shortcodes.json`` liegt im Projekt (Discord/Slack-artige Codes wie
-  :joy:, :thumbsup:), erzeugt aus Emojibase (MIT). Neu erzeugen:
-  ``python3 emojidb.py --shortcodes <ordner>`` (siehe generate_shortcodes).
-* Namen und Schlagwörter jeder Sprache kommen zur Laufzeit aus
-  ``/usr/share/ibus/dicts/emoji-<sprache>.dict`` und werden gecacht.
+* ``data/shortcodes.json`` ships with the project (Discord/Slack-style codes like
+  :joy:, :thumbsup:), generated from Emojibase (MIT). Regenerate with
+  ``python3 emojidb.py --shortcodes <folder>`` (see generate_shortcodes).
+* Names and keywords of every language are read at run time from
+  ``/usr/share/ibus/dicts/emoji-<language>.dict`` and cached.
 """
 import hashlib
 import json
@@ -18,14 +18,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SHORTCODES = os.path.join(HERE, 'data', 'shortcodes.json')
 CACHE_DIR = os.path.join(os.environ.get('XDG_CACHE_HOME', os.path.expanduser('~/.cache')),
                          'emoji-everywhere')
-CACHE_VERSION = 5
+CACHE_VERSION = 6
 
 SKIN_TONES = {chr(c) for c in range(0x1F3FB, 0x1F400)}
 WORD = re.compile(r'^[\w+\-]+$')
 
 
 def norm(e):
-    """Vergleichsschlüssel: ohne Variation Selector-16."""
+    """Comparison key: without variation selector-16."""
     return e.replace('️', '')
 
 
@@ -45,14 +45,14 @@ def _load_dict(lang):
     from gi.repository import IBus
     path = os.path.join(IBUS_DICTS, f'emoji-{lang}.dict')
     if not os.path.exists(path):
-        print(f'emoji-everywhere: keine Emoji-Daten für Sprache {lang!r}', file=sys.stderr)
+        print(f'emoji-everywhere: no emoji data for language {lang!r}', file=sys.stderr)
         return []
     return IBus.EmojiData.load(path)
 
 
 def skin_variants(entries):
-    """{neutral (norm): [Varianten hell..dunkel]} - nur Varianten mit EINER Hautfarbe
-    (bei 🧑‍🤝‍🧑 & Co. also die 5 einheitlichen, nicht alle 25 Kombinationen)."""
+    """{neutral (norm): [variants light..dark]} - only variants with ONE skin tone
+    (for 🧑‍🤝‍🧑 and the like the 5 uniform ones, not all 25 combinations)."""
     out = {}
     for e in entries:
         tones = [ch for ch in e if ch in SKIN_TONES]
@@ -60,27 +60,34 @@ def skin_variants(entries):
             continue
         base = norm(''.join(ch for ch in e if ch not in SKIN_TONES))
         lst = out.setdefault(base, [])
-        if norm(e) not in {norm(v) for v in lst}:  # 🏃🏻‍♀️ und 🏃🏻‍♀ sind dasselbe
+        if norm(e) not in {norm(v) for v in lst}:  # 🏃🏻‍♀️ and 🏃🏻‍♀ are the same
             lst.append(e)
     for lst in out.values():
         lst.sort(key=lambda v: next(ch for ch in v if ch in SKIN_TONES))
     return out
 
 
+def N_(msgid):
+    """Marks a label for translation. The cache keeps the English text; the composer
+    translates it when shown, so the cache does not depend on the language."""
+    return msgid
+
+
 ZWJ = '\u200d'
-GENDER = {'\u2640': 'Frau', '\u2642': 'Mann'}           # ♀ ♂ (per ZWJ angehängt)
-PERSON = {'\U0001F468': 'Mann', '\U0001F469': 'Frau'}   # 👨 👩 (statt 🧑 vorne)
-HAIR = {'\U0001F9B0': 'rote Haare', '\U0001F9B1': 'lockige Haare',
-        '\U0001F9B3': 'weiße Haare', '\U0001F9B2': 'Glatze'}
-DIRECTION = '\u27a1'                                    # ➡ (nach rechts schauend)
-_GENDER_ORDER = ['Person', 'Frau', 'Mann']
+GENDER = {'\u2640': N_('woman'), '\u2642': N_('man')}           # ♀ ♂ (joined by ZWJ)
+PERSON = {'\U0001F468': N_('man'), '\U0001F469': N_('woman')}   # 👨 👩 (instead of 🧑 in front)
+HAIR = {'\U0001F9B0': N_('red hair'), '\U0001F9B1': N_('curly hair'),
+        '\U0001F9B3': N_('white hair'), '\U0001F9B2': N_('bald')}
+DIRECTION = '\u27a1'                                             # ➡ (facing right)
+FACING_RIGHT = N_('facing right')
+_GENDER_ORDER = [N_('person'), N_('woman'), N_('man')]
 
 
 def split_form(e):
-    """Zerlegt ein Emoji ohne Hautfarbe in (neutrale Wurzel, Geschlecht, Haare,
-    Richtung) - z. B. 🏃‍♀️‍➡️ -> (🏃, Frau, None, True), 👩‍⚕️ -> (🧑‍⚕️, Frau, ...)."""
+    """Splits an emoji without skin tone into (neutral root, gender, hair, direction),
+    e.g. 🏃‍♀️‍➡️ -> (🏃, woman, None, True), 👩‍⚕️ -> (🧑‍⚕️, woman, ...)."""
     parts = norm(e).split(ZWJ)
-    gender, hair, direction = 'Person', None, False
+    gender, hair, direction = _GENDER_ORDER[0], None, False
     if len(parts) > 1 and parts[-1] == DIRECTION:
         parts, direction = parts[:-1], True
     if len(parts) > 1 and parts[-1] in GENDER:
@@ -93,9 +100,9 @@ def split_form(e):
 
 
 def form_groups(emojis):
-    """{neutrale Wurzel (norm): [[form, label], ...]} für Emoji mit Varianten nach
-    Geschlecht, Haaren oder Blickrichtung. Nur Gruppen, deren Wurzel es gibt (👨‍👩‍👧
-    hat z. B. keine "🧑‍👩‍👧"-Wurzel und bleibt für sich)."""
+    """{neutral root (norm): [[form, label], ...]} for emoji with variants by gender,
+    hair or direction. Only groups whose root exists (👨‍👩‍👧 for example has no
+    "🧑‍👩‍👧" root and stays on its own). Labels are English parts joined by ", "."""
     by_norm = {}
     for e in emojis:
         by_norm.setdefault(norm(e), e)
@@ -104,7 +111,7 @@ def form_groups(emojis):
         root, gender, hair, direction = split_form(e)
         if root not in by_norm:
             continue
-        label = ', '.join([gender] + ([hair] if hair else []) + (['nach rechts'] if direction else []))
+        label = ', '.join([gender] + ([hair] if hair else []) + ([FACING_RIGHT] if direction else []))
         order = (direction, list(HAIR.values()).index(hair) + 1 if hair else 0,
                  _GENDER_ORDER.index(gender))
         groups.setdefault(root, []).append((order, e, label))
@@ -116,8 +123,8 @@ def form_groups(emojis):
 
 
 def build(langs):
-    """[[emoji, [kurzcodes], [schlagwörter], [hautfarben], [[form, label], ...]], ...] in
-    CLDR-Reihenfolge. Englisch ist immer die Basis (Reihenfolge + Kategorien)."""
+    """[[emoji, [shortcodes], [keywords], [skin tones], [[form, label], ...]], ...] in
+    CLDR order. English is always the base (order + categories)."""
     with open(SHORTCODES, encoding='utf-8') as f:
         shortcodes = json.load(f)
 
@@ -159,7 +166,7 @@ def build(langs):
 
 
 def load(langs):
-    """Wie build(), aber mit Cache in ~/.cache/emoji-everywhere."""
+    """Like build(), but cached in ~/.cache/emoji-everywhere."""
     langs = list(dict.fromkeys(langs)) or ['en']
     files = [SHORTCODES] + [os.path.join(IBUS_DICTS, f'emoji-{l}.dict') for l in ['en'] + langs]
     stamp = [CACHE_VERSION] + [(f, os.path.getmtime(f)) for f in files if os.path.exists(f)]
@@ -179,16 +186,16 @@ def load(langs):
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
     except OSError as err:
-        print(f'emoji-everywhere: Cache nicht schreibbar: {err}', file=sys.stderr)
+        print(f'emoji-everywhere: cannot write the cache: {err}', file=sys.stderr)
     return data
 
 
 def generate_shortcodes(src_dir):
-    """Baut data/shortcodes.json aus Emojibase-Daten (MIT, siehe data/LICENSE-emojibase).
+    """Builds data/shortcodes.json from Emojibase data (MIT, see data/LICENSE-emojibase).
 
-    Erwartet in src_dir die Dateien aus emojibase-data@EMOJIBASE_VERSION:
+    Expects the files of emojibase-data@EMOJIBASE_VERSION in src_dir:
     en_compact.json, en_shortcodes_iamcal.json, en_shortcodes_github.json,
-    en_shortcodes_emojibase.json. Herunterladen z. B. mit:
+    en_shortcodes_emojibase.json. Download them e.g. with:
       for f in compact shortcodes/iamcal shortcodes/github shortcodes/emojibase; do
         curl -sSfLo "en_${f//\\//_}.json" \\
           https://cdn.jsdelivr.net/npm/emojibase-data@18.0.0/en/$f.json; done
@@ -199,14 +206,14 @@ def generate_shortcodes(src_dir):
 
     by_hex = {v['hexcode']: v['unicode'] for v in load('en_compact.json')}
     out = {}
-    # Reihenfolge = Priorität: Slack/Discord-Stil zuerst, dann GitHub, dann Emojibase
+    # order = priority: Slack/Discord style first, then GitHub, then Emojibase
     for preset in ('iamcal', 'github', 'emojibase'):
         for hexcode, codes in load(f'en_shortcodes_{preset}.json').items():
             e = by_hex.get(hexcode) or ''.join(chr(int(x, 16)) for x in hexcode.split('-'))
             if isinstance(codes, str):
                 codes = [codes]
             if all('\U0001F1E6' <= ch <= '\U0001F1FF' for ch in e):
-                # Flaggen: :de:, :fi: ... würden sonst jede 2-Buchstaben-Suche anführen
+                # flags: :de:, :fi: ... would otherwise lead every 2-letter search
                 codes = [c for c in codes if len(c) > 2]
             lst = out.setdefault(norm(e), [])
             lst += [c.lower() for c in codes if c and c.lower() not in lst]
@@ -214,14 +221,14 @@ def generate_shortcodes(src_dir):
     os.makedirs(os.path.dirname(SHORTCODES), exist_ok=True)
     with open(SHORTCODES, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, indent=0, sort_keys=True)
-    print(f'{len(out)} Kurzcodes nach {SHORTCODES} geschrieben')
+    print(f'{len(out)} shortcodes written to {SHORTCODES}')
 
 
 if __name__ == '__main__':
     if '--shortcodes' in sys.argv:
         i = sys.argv.index('--shortcodes')
         if i + 1 >= len(sys.argv):
-            sys.exit('Aufruf: emojidb.py --shortcodes <ordner-mit-emojibase-json>')
+            sys.exit('usage: emojidb.py --shortcodes <folder-with-emojibase-json>')
         generate_shortcodes(sys.argv[i + 1])
     elif '--languages' in sys.argv:
         print(' '.join(available_languages()))

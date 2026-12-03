@@ -1,21 +1,24 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Emoji-Suche und Tipp-Logik, unabhängig von IBus (damit testbar).
+"""Emoji search and typing logic, independent of IBus (so it can be tested).
 
-Verhalten wie in Discord/WhatsApp:
-  * ``:`` startet die Eingabe (nicht nach Buchstaben/Ziffern, also kein Ärger
-    mit ``12:30``, ``http://`` oder ``Hinweis:``)
-  * ab 2 Zeichen (einstellbar) erscheinen Vorschläge, oft benutzte zuerst
-  * ↑/↓ wählen, Enter/Tab übernehmen, Esc bricht ab (Text bleibt stehen)
-  * ``:joy:`` mit schließendem Doppelpunkt wird direkt ersetzt
+Behaves like Discord/WhatsApp:
+  * ``:`` starts the input (not after letters or digits, so ``12:30``, ``http://``
+    or ``Note:`` stay untouched)
+  * from 2 characters on (configurable) suggestions appear, frequently used first
+  * ↑/↓ select, Enter/Tab insert, Esc cancels (the text stays)
+  * ``:joy:`` with a closing colon is replaced directly
+
+Visible texts are English source strings marked with N_(); the engine translates them
+through ``Composer.translate`` (see core/engineText.js).
 """
 import re
 import time
 
 MIN_QUERY = 2
 MAX_RESULTS = 45
-HALF_LIFE_DAYS = 14   # Gelerntes verliert alle 2 Wochen die Hälfte an Gewicht
-MIN_LEARNED = 0.25    # darunter gilt ein Emoji als "vergessen"
-FUZZY_MIN = 4         # Tippfehler-Toleranz erst ab so vielen Zeichen
+HALF_LIFE_DAYS = 14   # learned emoji lose half their weight every 2 weeks
+MIN_LEARNED = 0.25    # below this an emoji counts as "forgotten"
+FUZZY_MIN = 4         # typo tolerance only from this many characters on
 
 MODIFIER_KEYS = {
     'Shift_L', 'Shift_R', 'Control_L', 'Control_R', 'Alt_L', 'Alt_R',
@@ -24,12 +27,17 @@ MODIFIER_KEYS = {
 }
 
 
-# ":wort" direkt vor dem Cursor, am Wortanfang (nicht nach Buchstabe/Ziffer, ":", "/")
+def N_(msgid):
+    """Marks a text for translation; translated when shown (Composer.translate)."""
+    return msgid
+
+
+# ":word" right before the cursor, at the start of a word (not after a letter/digit, ":", "/")
 WORD_AT_END = re.compile(r'(?:^|(?<=[^\w:/])):([\w+\-]+)$')
 
 
 def is_system_key(key):
-    """Tasten, die nichts mit dem Text zu tun haben (Screenshot, Medien, Helligkeit …)."""
+    """Keys that have nothing to do with the text (screenshot, media, brightness …)."""
     return key in ('Print', 'Sys_Req') or key.startswith('XF86')
 
 
@@ -38,8 +46,8 @@ def is_name_char(ch):
 
 
 def _one_edit(a, b):
-    """True, wenn a und b sich um höchstens eine Änderung unterscheiden
-    (ersetzen, einfügen, löschen oder zwei Nachbarn vertauschen)."""
+    """True if a and b differ by at most one edit
+    (replace, insert, delete or swap two neighbours)."""
     la, lb = len(a), len(b)
     if abs(la - lb) > 1:
         return False
@@ -57,14 +65,17 @@ def _one_edit(a, b):
 
 
 def fuzzy_prefix(q, word):
-    """Passt q mit einem Tippfehler auf den Anfang von word?"""
+    """Does q match the start of word with one typo?"""
+    # Quick reject: one edit keeps q[0] or q[1] among the first two characters of word
+    if len(q) >= 2 and word[:1] not in (q[0], q[1]) and word[1:2] not in (q[0], q[1]):
+        return False
     n = len(q)
     return any(_one_edit(q, word[:m]) for m in (n, n - 1, n + 1) if 0 < m <= len(word))
 
 
-# Emoticon -> Emoji (optional, Einstellung "emoticons"). Sofort beim letzten Zeichen,
-# außer wenn es ein Buchstabe ist (:D :P xD -> erst am Wortende). Backspace direkt
-# danach macht die Ersetzung rückgängig.
+# Emoticon -> emoji (optional, setting "emoticons"). Right at the last character,
+# unless it is a letter (:D :P xD -> only at the end of the word). Backspace right
+# after undoes the replacement.
 EMOTICONS = {
     ':)': '🙂', ':-)': '🙂', ':(': '🙁', ':-(': '🙁', ';)': '😉', ';-)': '😉',
     ':D': '😄', ':-D': '😄', 'xD': '😆', 'XD': '😆',
@@ -75,21 +86,21 @@ EMOTICONS = {
 }
 _EMOTICONS_LONGEST_FIRST = sorted(EMOTICONS, key=len, reverse=True)
 BOUNDARY_CHARS = ' .,!?'
-# Tasten, nach denen das Popup an einem :wort wieder aufgehen darf
+# Keys after which the popup may open again at a :word
 CURSOR_KEYS = {'Left', 'Right', 'Up', 'Down', 'Home', 'End', 'Delete', 'BackSpace',
                'KP_Left', 'KP_Right', 'KP_Up', 'KP_Down', 'KP_Home', 'KP_End', 'KP_Delete'}
 
-SKIN_TONE_NAMES = {'\U0001F3FB': 'hell', '\U0001F3FC': 'mittelhell', '\U0001F3FD': 'mittel',
-                   '\U0001F3FE': 'mitteldunkel', '\U0001F3FF': 'dunkel'}
+SKIN_TONE_NAMES = {'\U0001F3FB': N_('light'), '\U0001F3FC': N_('medium-light'),
+                   '\U0001F3FD': N_('medium'), '\U0001F3FE': N_('medium-dark'),
+                   '\U0001F3FF': N_('dark')}
 
 
 def _emoticon_start_ok(pre):
-    """Emoticon nicht direkt nach Buchstabe/Ziffer (abc:) x<3 bleiben), aber nach
-    Leerzeichen, Satzzeichen, einem Emoji oder einem anderen Emoticon, das selbst
-    gültig steht - z. B. ein per Backspace zurückverwandeltes <3 (endet auf eine
-    Ziffer). x<3<3 und 0xD<3 bleiben dagegen roh: dort steht das vordere
-    "Emoticon" selbst nach einem Buchstaben bzw. ist Teil eines Wortes.
-    Schleife statt Rekursion, damit lange <3<3<3…-Ketten kein Limit sprengen."""
+    """No emoticon right after a letter or digit (abc:) x<3 stay), but after a space,
+    punctuation, an emoji or another emoticon that is valid itself - e.g. a <3 turned
+    back by Backspace (it ends in a digit). x<3<3 and 0xD<3 stay raw, though: there
+    the first "emoticon" itself follows a letter or is part of a word.
+    A loop instead of recursion, so long <3<3<3… chains hit no limit."""
     while pre and pre[-1].isalnum():
         emo = next((e for e in _EMOTICONS_LONGEST_FIRST if pre.endswith(e)), None)
         if emo is None:
@@ -99,23 +110,25 @@ def _emoticon_start_ok(pre):
 
 
 def _plain(e):
-    """Emoji ohne Hautfarbe und ohne Variation Selector (zum Vergleichen von Formen)."""
+    """Emoji without skin tone and variation selector (to compare forms)."""
     return ''.join(ch for ch in e if ch not in SKIN_TONE_NAMES and ch != '\ufe0f')
 
 
 def tone_name(variant):
-    return next((n for t, n in SKIN_TONE_NAMES.items() if t in variant), 'neutral')
+    return next((n for t, n in SKIN_TONE_NAMES.items() if t in variant), N_('neutral'))
 
 
 class EmojiIndex:
     def __init__(self, entries):
-        # entries: [[emoji, [kurzcodes], [schlagwörter], ([hautfarben]), ([[form, label]])], ...]
-        # Eigene Kürzel kommen als normale Einträge ganz vorne dazu.
+        # entries: [[emoji, [shortcodes], [keywords], ([skin tones]), ([[form, label]])], ...]
+        # Custom codes come as ordinary entries at the very front.
         self.entries = [(ent[0], ent[1], ent[2]) for ent in entries]
-        self.variants = {ent[0]: ent[3] for ent in entries if len(ent) > 3 and ent[3]}  # Hautfarben
+        self.variants = {ent[0]: ent[3] for ent in entries if len(ent) > 3 and ent[3]}  # skin tones
         self.forms = {ent[0]: [tuple(f) for f in ent[4]]
-                      for ent in entries if len(ent) > 4 and ent[4]}  # Geschlecht/Haare/Richtung
+                      for ent in entries if len(ent) > 4 and ent[4]}  # gender/hair/direction
         self.root_of = {f: root for root, forms in self.forms.items() for f, _ in forms}
+        # Words after the first "_" of every code, split once instead of on every key press
+        self._parts = [[(c, c.split('_')[1:]) for c in codes] for _, codes, _ in self.entries]
         self.by_code = {}
         self.name_of = {}
         for e, codes, _ in self.entries:
@@ -127,26 +140,28 @@ class EmojiIndex:
         return self.by_code.get(query.lower())
 
     def search(self, query, usage=None, limit=MAX_RESULTS, fuzzy=True):
-        """Liefert [(emoji, angezeigter_kurzcode), ...], bestes zuerst."""
+        """Returns [(emoji, shown_shortcode), ...], best first."""
         q = query.lower()
         if not q:
             return []
         usage = usage or {}
         fuzzy = fuzzy and len(q) >= FUZZY_MIN
+        q01 = q[:2]  # quick reject for fuzzy_prefix, inlined because search runs on every key
         hits = []
         for i, (e, codes, kws) in enumerate(self.entries):
-            best = None  # (stufe, kurzcode)
-            for c in codes:
+            best = None  # (tier, shortcode)
+            for c, parts in self._parts[i]:
                 if c == q:
                     s = 0
                 elif c.startswith(q):
                     s = 1 if '_' not in c else 2
-                elif any(p.startswith(q) for p in c.split('_')[1:]):
+                elif any(p.startswith(q) for p in parts):
                     s = 3
                 elif len(q) >= 3 and q in c:
                     s = 5
-                elif fuzzy and (fuzzy_prefix(q, c)
-                                or any(fuzzy_prefix(q, p) for p in c.split('_')[1:])):
+                elif fuzzy and ((c[:1] in q01 or c[1:2] in q01) and fuzzy_prefix(q, c)
+                                or any(fuzzy_prefix(q, p) for p in parts
+                                       if p[:1] in q01 or p[1:2] in q01)):
                     s = 6
                 else:
                     continue
@@ -164,16 +179,16 @@ class EmojiIndex:
                         best = (s, codes[0])
             if best is not None:
                 tier, code = best
-                # Gelerntes schlägt die Trefferstufe (":swe" -> 😅 vor 😓, wenn du 😅
-                # oft nimmst). Nur ein exakter Treffer und reine Teilstring-Treffer
-                # bleiben außen vor.
-                learned = usage.get(e, 0) if 0 < tier < 5 else 0  # nicht bei Teilstring/Fuzzy
+                # Learned weight beats the match tier (":swe" -> 😅 before 😓 if you
+                # often take 😅). Only an exact match and plain substring matches
+                # are left out.
+                learned = usage.get(e, 0) if 0 < tier < 5 else 0  # not for substring/fuzzy
                 if learned < MIN_LEARNED:
                     learned = 0
                 hits.append((tier > 0, -learned, tier, len(code), i, e, code))
         hits.sort()
-        # Formen (🏃‍♀️, 👩‍⚕️ …) nicht neben ihrer neutralen Wurzel anzeigen: Passt die
-        # Wurzel selbst, steht nur sie da (Formen über →); sonst die beste Form.
+        # Do not show forms (🏃‍♀️, 👩‍⚕️ …) next to their neutral root: if the root
+        # matches itself, only it is listed (forms via →); otherwise the best form.
         matched = {h[5] for h in hits}
         out, seen = [], set()
         for *_, e, c in hits:
@@ -188,16 +203,16 @@ class EmojiIndex:
 
 
 class Usage:
-    """Frecency: Häufigkeit mit Halbwertszeit. Wer ein Emoji eine Weile nicht
-    benutzt, rutscht langsam wieder nach unten."""
+    """Frecency: frequency with a half-life. An emoji not used for a while slowly
+    moves down again."""
 
     def __init__(self, data=None, now=time.time):
         self.now = now
-        self.data = {}  # emoji -> [punkte, zeitstempel]
+        self.data = {}  # emoji -> [score, timestamp]
         t = now()
         for e, v in (data or {}).items():
             try:
-                if isinstance(v, (int, float)):  # altes Format: reiner Zähler
+                if isinstance(v, (int, float)):  # old format: a plain counter
                     self.data[e] = [float(v), t]
                 else:
                     self.data[e] = [float(v[0]), float(v[1])]
@@ -218,7 +233,7 @@ class Usage:
         return {e: self._decay(s, ts, t) for e, (s, ts) in self.data.items()}
 
     def set(self, e, weight):
-        """Gewicht von Hand setzen (Einstellungen); <= 0 entfernt das Emoji."""
+        """Sets a weight by hand (preferences); <= 0 removes the emoji."""
         if weight <= 0:
             self.data.pop(e, None)
         else:
@@ -232,18 +247,18 @@ class Usage:
 
 
 class Composer:
-    """Zustandsautomat. ``ui`` muss commit(text), show(preedit, kandidaten, cursor, hinweis),
-    hide() und delete_before(n) anbieten.
+    """State machine. ``ui`` must offer commit(text), show(preedit, candidates, cursor, hint),
+    hide() and delete_before(n).
 
-    Zwei Arten, wie das Popup offen sein kann:
-      * ``active``: gerade ":" getippt, das Wort ist noch Vorschautext (preedit)
-      * ``reopened``: der Cursor steht am Ende eines schon geschriebenen ":wort"
-        (per Backspace, Pfeiltasten, Klick). Beim Auswählen wird ":wort" im Text
-        gelöscht und durch das Emoji ersetzt. Braucht den Text um den Cursor
-        (on_surrounding), den nicht jede App liefert.
-    In beiden Fällen öffnet → (Liste) bzw. ↑ (Leiste) die Hautfarben-Varianten des
-    gewählten Emoji im selben Popup; ← bzw. ↓ oder Esc geht zurück.
-    Esc schließt das Popup für das aktuelle Wort, bis der Cursor es verlässt.
+    Two ways the popup can be open:
+      * ``active``: ":" was just typed, the word is still preedit text
+      * ``reopened``: the cursor is at the end of an already written ":word"
+        (via Backspace, arrow keys, click). Choosing deletes ":word" in the text and
+        replaces it with the emoji. Needs the text around the cursor (on_surrounding),
+        which not every app provides.
+    In both cases → (list) or ↑ (bar) opens the variants of the selected emoji in the
+    same popup; ← or ↓ or Esc goes back.
+    Esc closes the popup for the current word until the cursor leaves it.
     """
 
     ENTER_KEYS = ('Return', 'KP_Enter', 'Tab', 'ISO_Left_Tab')
@@ -257,30 +272,31 @@ class Composer:
         self.variant_pref = variant_pref if variant_pref is not None else {}
         self.min_query = min_query
         self.fuzzy = fuzzy
-        self.horizontal = False  # waagerechte Leiste (nur Emoji, ohne Namen)
-        self.emoticons = False   # :) -> 🙂 usw.
-        self.last_conv = None    # (emoji, emoticon) der letzten Ersetzung: Backspace macht rückgängig
-        self.no_convert = False  # nach Rückgängig: dieses Wort nicht wieder ersetzen
-        self.learn = True        # False in privaten Feldern (Inkognito): nichts merken
-        self.show_hint = True    # Hinweiszeile "← zurück" in der Varianten-Ansicht
-        self.prev = None         # Zeichen vor dem Cursor (None = unbekannt)
-        self.tail = None         # Text vor dem Cursor, soweit bekannt (None = unbekannt)
-        self.has_surrounding = False  # App meldet den Text um den Cursor
+        self.horizontal = False  # horizontal bar (only emoji, without names)
+        self.emoticons = False   # :) -> 🙂 etc.
+        self.last_conv = None    # (emoji, emoticon) of the last replacement: Backspace undoes it
+        self.no_convert = False  # after an undo: do not replace this word again
+        self.learn = True        # False in private fields (incognito): remember nothing
+        self.show_hint = True    # hint line "← back" in the variant view
+        self.translate = str     # gettext function for visible texts (set by the engine)
+        self.prev = None         # character before the cursor (None = unknown)
+        self.tail = None         # text before the cursor, as far as known (None = unknown)
+        self.has_surrounding = False  # the app reports the text around the cursor
         self.active = False
         self.query = ''
-        self.reopened = None     # Wort (ohne ":"), zu dem das Popup wieder offen ist
-        self.dismissed = False   # Esc gedrückt: dieses Wort in Ruhe lassen
-        self.armed = False       # Cursor wurde per Taste bewegt -> Wieder-Öffnen erlaubt
-        self.variant_base = None  # neutrales Emoji, dessen Varianten gerade offen sind
-        self._level = 'main'     # 'main' | 'forms' (Frau/Mann/…) | 'tones' (Hautfarben)
-        self._stack = []         # (kandidaten, auswahl, ebene) der Ebenen darüber
+        self.reopened = None     # word (without ":") the popup is open again for
+        self.dismissed = False   # Esc pressed: leave this word alone
+        self.armed = False       # the cursor was moved by a key -> reopening allowed
+        self.variant_base = None  # neutral emoji whose variants are open
+        self._level = 'main'     # 'main' | 'forms' (woman/man/…) | 'tones' (skin tones)
+        self._stack = []         # (candidates, selection, level) of the levels above
         self.cands = []
         self.sel = 0
 
-    # -- öffentliche API ---------------------------------------------------
+    # -- public API --------------------------------------------------------
 
     def reset(self):
-        """Fokuswechsel, Mausklick usw.: alles verwerfen, ohne zu committen."""
+        """Focus change, mouse click etc.: drop everything without committing."""
         self.active = False
         self.query = ''
         self.reopened = None
@@ -296,18 +312,18 @@ class Composer:
         self.ui.hide()
 
     def flush(self):
-        """Getippten Rohtext stehen lassen und Modus beenden."""
+        """Leave the typed raw text and end the mode."""
         if self.active:
             self._finish(':' + self.query)
         elif self.reopened is not None:
             self._close_reopened()
 
     def on_surrounding(self, before, after):
-        """Text vor/nach dem Cursor hat sich geändert (None = unbekannt/Auswahl)."""
+        """The text before/after the cursor changed (None = unknown/selection)."""
         self.tail = before
         if before is not None:
             self.has_surrounding = True
-        if self.active:  # Vorschautext steht nicht im Umfeld, hier nichts zu tun
+        if self.active:  # preedit text is not part of the surrounding text, nothing to do
             return
         if before is None:
             self._close_reopened()
@@ -315,7 +331,7 @@ class Composer:
         self.prev = before[-1] if before else None
         m = WORD_AT_END.search(before)
         if not m or (after and is_name_char(after[0])):
-            # Cursor steht nicht am Ende eines :wort -> Wort verlassen
+            # the cursor is not at the end of a :word -> the word was left
             self.dismissed = False
             self._close_reopened()
             return
@@ -323,18 +339,18 @@ class Composer:
         if self.dismissed or len(word) < self.min_query:
             self._close_reopened()
             return
-        # Nur aufgehen, wenn DU per Taste ans Wort gegangen bist - nicht weil der
-        # Cursor beim Öffnen einer Datei oder nach dem Einfügen zufällig dort steht.
+        # Only open if YOU moved to the word with a key - not because the cursor
+        # happens to be there after opening a file or pasting.
         if self.reopened is None and not self.armed:
             return
         if word != self.reopened:
             self._show_reopened(word)
 
     def process(self, ch, key, has_mod):
-        """ch: getipptes Zeichen oder None, key: Keyval-Name, has_mod: Strg/Alt/Super.
-        Gibt True zurück, wenn die Taste verschluckt wurde."""
+        """ch: typed character or None, key: keyval name, has_mod: Ctrl/Alt/Super.
+        Returns True if the key was consumed."""
         if key in MODIFIER_KEYS or is_system_key(key):
-            return False  # z. B. Druck, Lautstärke: Popup bleibt offen
+            return False  # e.g. Print, volume: the popup stays open
         if self.reopened is not None:
             return self._process_reopened(ch, key, has_mod)
         if not self.active:
@@ -355,7 +371,7 @@ class Composer:
             if self.query:
                 self.query = self.query[:-1]
                 self._update()
-            else:  # den Doppelpunkt selbst gelöscht
+            else:  # the colon itself was deleted
                 self.active = False
                 self.ui.hide()
             return True
@@ -369,7 +385,7 @@ class Composer:
             e = self.index.exact(self.query) if self.query else None
             if e:
                 self._pick(e)
-            else:  # z. B. "::" - Rohtext stehen lassen, neu anfangen
+            else:  # e.g. "::" - leave the raw text, start again
                 self.ui.commit(':' + self.query)
                 if self.tail is not None:
                     self.tail += ':' + self.query
@@ -379,25 +395,25 @@ class Composer:
         if key == 'Escape':
             had_popup = bool(self.cands)
             self.flush()
-            self.dismissed = True  # bleibt zu, bis das Wort zu Ende ist
+            self.dismissed = True  # stays closed until the word ends
             return had_popup
-        if ch:  # Leerzeichen, Satzzeichen, ")" ...
+        if ch:  # space, punctuation, ")" ...
             raw = ':' + self.query + ch
             if self.emoticons and raw in EMOTICONS and not ch.isalpha():
-                self._finish(EMOTICONS[raw])        # ":)" -> 🙂 sofort
+                self._finish(EMOTICONS[raw])        # ":)" -> 🙂 right away
                 self.last_conv = (EMOTICONS[raw], raw)
                 self.no_convert = False
                 return True
             raw = ':' + self.query
             if ch in BOUNDARY_CHARS and self._emoticon_or_raw() != raw:
-                emoji = self._emoticon_or_raw()     # ":D " -> 😄 am Wortende
+                emoji = self._emoticon_or_raw()     # ":D " -> 😄 at the end of the word
                 self._finish(emoji + ch)
                 self.last_conv = (emoji, raw)
                 self.no_convert = False
                 return True
             self._finish(raw + ch)
             return True
-        # Pfeil links/rechts, Pos1, Entf ...
+        # arrow left/right, Home, Delete ...
         self.flush()
         self.prev = self.tail = None
         return False
@@ -406,19 +422,19 @@ class Composer:
         if not 0 <= i < len(self.cands):
             return
         e = self.cands[i][0]
-        # gelernt wird immer das neutrale Emoji der Gruppe (🏃 für 🏃🏽‍♀️)
+        # the neutral emoji of the group is what is learned (🏃 for 🏃🏽‍♀️)
         base = self.variant_base or self.index.root_of.get(e, e)
         if self.learn and (self.variant_base is not None or e != base):
-            self.variant_pref[base] = e  # beim nächsten Mal vorausgewählt
+            self.variant_pref[base] = e  # preselected next time
         if self.reopened is not None:
             self._replace(e, base)
         else:
             self._pick(e, base)
 
-    # -- intern: Tasten im offenen Popup -----------------------------------
+    # -- internal: keys in the open popup ----------------------------------
 
     def _popup_key(self, key):
-        """Navigation und Varianten. True/False = erledigt, None = nicht zuständig."""
+        """Navigation and variants. True/False = handled, None = not responsible."""
         if not self.cands:
             return None
         step = self._nav_step(key)
@@ -428,7 +444,7 @@ class Composer:
         open_keys, back_keys = ((('Up', 'KP_Up'), ('Down', 'KP_Down')) if self.horizontal
                                 else (('Right', 'KP_Right'), ('Left', 'KP_Left')))
         if key in open_keys:
-            self._open_level()  # ohne Varianten: nichts tun (Popup nicht versehentlich schließen)
+            self._open_level()  # without variants: do nothing (do not close the popup by accident)
             return True
         if key in back_keys or (key == 'Escape' and self._stack):
             if self._stack:
@@ -438,7 +454,7 @@ class Composer:
         return None
 
     def has_more(self, e):
-        """Lässt sich e mit → weiter aufklappen? (für die ›-Markierung)"""
+        """Can e be expanded further with →? (for the › marker)"""
         if self._level == 'main':
             return e in self.index.forms or e in self.index.variants
         if self._level == 'forms':
@@ -446,24 +462,29 @@ class Composer:
         return False
 
     def _open_level(self):
-        """Hauptliste -> Formen (Frau/Mann/…) -> Hautfarben, je nachdem was es gibt."""
+        """Main list -> forms (woman/man/…) -> skin tones, depending on what exists."""
         e = self.cands[self.sel][0]
         if self._level == 'main' and e in self.index.forms:
-            level, cands = 'forms', list(self.index.forms[e])
+            level, cands = 'forms', [(f, self._form_label(label)) for f, label in self.index.forms[e]]
         elif self._level in ('main', 'forms') and e in self.index.variants:
-            level, cands = 'tones', [(v, tone_name(v)) for v in [e] + self.index.variants[e]]
+            level, cands = 'tones', [(v, self.translate(tone_name(v)))
+                                     for v in [e] + self.index.variants[e]]
         else:
             return
         if self._level == 'main':
             self.variant_base = self.index.root_of.get(e, e)
         self._stack.append((self.cands, self.sel, self._level))
         self._level, self.cands = level, cands
-        # zuletzt gewählte Kombination vorauswählen (Form bzw. genaue Hautfarbe)
+        # preselect the last chosen combination (form or exact skin tone)
         pref = self.variant_pref.get(self.variant_base)
         want = pref if level == 'tones' else (_plain(pref) if pref else None)
         self.sel = next((k for k, (v, _) in enumerate(cands)
                          if (v if level == 'tones' else _plain(v)) == want), 0)
         self._render()
+
+    def _form_label(self, label):
+        """'woman, red hair' -> translated part by part (emojidb.form_groups joins them)."""
+        return ', '.join(self.translate(part) for part in label.split(', '))
 
     def _close_level(self):
         self.cands, self.sel, self._level = self._stack.pop()
@@ -476,7 +497,7 @@ class Composer:
         self._level = 'main'
         self._stack = []
 
-    # -- intern: Popup zu einem schon geschriebenen Wort -------------------
+    # -- internal: popup for an already written word ------------------------
 
     def _process_reopened(self, ch, key, has_mod):
         if has_mod:
@@ -501,8 +522,8 @@ class Composer:
             self._close_reopened()
             self.dismissed = True
             return True
-        # Weitertippen/Löschen im Wort: Taste geht an die App. Wir führen das
-        # Wort selbst mit, falls die App den neuen Text nicht (rechtzeitig) meldet.
+        # Typing on or deleting in the word: the key goes to the app. We track the
+        # word ourselves in case the app does not report the new text (in time).
         if ch and is_name_char(ch):
             self._show_reopened(self.reopened + ch)
             self._pass(ch)
@@ -538,7 +559,7 @@ class Composer:
             self.ui.hide()
 
     def _replace(self, e, base):
-        n = len(self.reopened) + 1  # inkl. ":"
+        n = len(self.reopened) + 1  # including ":"
         self.reopened = None
         self._clear_variants()
         self.cands = []
@@ -550,10 +571,10 @@ class Composer:
             self.tail = self.tail[:-n] + e if len(self.tail) >= n else None
         self.prev = e[-1]
 
-    # -- intern ------------------------------------------------------------
+    # -- internal ----------------------------------------------------------
 
     def _nav_step(self, key):
-        """Auswahl verschieben: in der Liste ↑/↓, in der waagerechten Leiste ←/→."""
+        """Moves the selection: ↑/↓ in the list, ←/→ in the horizontal bar."""
         prev_keys, next_keys = ((('Left', 'KP_Left'), ('Right', 'KP_Right')) if self.horizontal
                                 else (('Up', 'KP_Up'), ('Down', 'KP_Down')))
         if key in prev_keys:
@@ -567,13 +588,13 @@ class Composer:
         self._render()
 
     def _hint(self):
-        """Hinweiszeile nur in der Varianten-Ansicht ("← zurück")."""
+        """Hint line only in the variant view ("← back")."""
         if not self.show_hint or self.variant_base is None:
-            return None  # in der Hauptliste markiert › die Emoji mit Hautfarben
-        return '↓ zurück' if self.horizontal else '← zurück'
+            return None  # in the main list › marks the emoji with variants
+        return self.translate(N_('↓ back') if self.horizontal else N_('← back'))
 
     def _pass(self, ch, backspace=False):
-        """Taste geht an die App: unser Bild vom Text vor dem Cursor nachführen."""
+        """The key goes to the app: update our picture of the text before the cursor."""
         if backspace:
             self.prev = None
             self.armed = True
@@ -603,7 +624,7 @@ class Composer:
         if self.emoticons and ch and not ch.isalpha() and self._immediate_emoticon(ch):
             return True
         if ch in BOUNDARY_CHARS if ch else key in self.ENTER_KEYS[:2]:
-            if self.no_convert:                     # Wortende nach Rückgängig: in Ruhe lassen
+            if self.no_convert:                     # end of word after an undo: leave it alone
                 self.no_convert = False
             elif self.emoticons:
                 converted = self._convert_emoticon_before_cursor(ch)
@@ -613,7 +634,7 @@ class Composer:
             self._pass(ch)
         elif key == 'BackSpace':
             self._pass(None, backspace=True)
-        else:  # Pfeiltasten, Pos1 ...: Text vor dem Cursor unbekannt bis zur nächsten Meldung
+        else:  # arrow keys, Home ...: text before the cursor unknown until the next report
             self.prev = self.tail = None
             self.armed = key in CURSOR_KEYS
             self.last_conv = None
@@ -621,9 +642,9 @@ class Composer:
         return False
 
     def _immediate_emoticon(self, ch):
-        """Emoticons, die nicht auf einen Buchstaben enden (<3 :) ;) :/ …), sofort
-        beim letzten Zeichen ersetzen - so geht auch <3<3<3. Auf Buchstaben endende
-        (:D :P xD) erst am Wortende, sonst ließe sich :Daten nicht tippen."""
+        """Replace emoticons that do not end in a letter (<3 :) ;) :/ …) right at the
+        last character - so <3<3<3 works too. Those ending in a letter (:D :P xD) only
+        at the end of the word, otherwise :Data could not be typed."""
         if self.tail is None:
             return False
         text = self.tail + ch
@@ -631,7 +652,7 @@ class Composer:
             if emo[-1].isalpha() or not text.endswith(emo):
                 continue
             pre = text[:-len(emo)]
-            n = len(emo) - 1                        # so viele Zeichen stehen schon in der App
+            n = len(emo) - 1                        # this many characters are already in the app
             if not _emoticon_start_ok(pre) or (n and not self.has_surrounding):
                 return False
             emoji = EMOTICONS[emo]
@@ -646,7 +667,7 @@ class Composer:
         return False
 
     def _revert_conversion(self):
-        """Backspace direkt nach einer Ersetzung: ❤️ wird wieder zu <3."""
+        """Backspace right after a replacement: ❤️ becomes <3 again."""
         if not self.last_conv or not self.has_surrounding or self.tail is None:
             return False
         emoji, original = self.last_conv
@@ -661,9 +682,9 @@ class Composer:
         return True
 
     def _convert_emoticon_before_cursor(self, ch):
-        """Steht direkt vor dem Cursor ein Emoticon (am Wortanfang)? Dann ersetzen.
-        Nur wenn die App den Text um den Cursor meldet - sonst wäre das Löschen
-        Glückssache. Rückgabe: True/False wie process(), None = nichts getan."""
+        """Is there an emoticon right before the cursor (at the start of a word)? Then
+        replace it. Only if the app reports the text around the cursor - otherwise the
+        deleting would be guesswork. Returns True/False like process(), None = nothing done."""
         if not self.has_surrounding or not self.tail:
             return None
         for emo in _EMOTICONS_LONGEST_FIRST:
@@ -678,7 +699,7 @@ class Composer:
                 self.prev = self.tail[-1]
                 self.last_conv = (emoji, emo)
                 self.no_convert = False
-                return bool(ch)  # Leerzeichen/Satzzeichen geschluckt, Enter geht durch
+                return bool(ch)  # space/punctuation consumed, Enter goes through
         return None
 
     def _emoticon_or_raw(self):

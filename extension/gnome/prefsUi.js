@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Einstellungsfenster (GTK/libadwaita). Nur Oberfläche: Entscheidungen und Regeln
-// kommen aus core.js, Systemzugriffe über den Plattform-Adapter (platform.js).
-// Ohne resource:///-Importe, damit es auch außerhalb von gnome-extensions prefs
-// läuft (z. B. im Test tests/prefs_smoke.js).
+// Preferences window (GTK/libadwaita): General · Codes · Apps · Learned.
+// Interface only: decisions and rules come from core/logic.js, system access goes
+// through the platform adapter (platform.js). No resource:/// imports, so it also runs
+// outside gnome-extensions prefs (e.g. in tests/gnome/prefs_smoke.js).
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 
+import {N_, _, format} from '../core/i18n.js';
 import * as core from '../core/logic.js';
+import {LANGUAGE_NAMES, applyLanguage, availableLanguages, uiLocale} from './language.js';
 import {createPlatform} from './platform.js';
 
-// ---------------------------------------------------------------- Bausteine
+// ---------------------------------------------------------------- Building blocks
 
 function iconButton(iconName, tooltip, onClick) {
     const b = new Gtk.Button({
@@ -23,14 +25,14 @@ function iconButton(iconName, tooltip, onClick) {
     return b;
 }
 
-/** Durchsuchbare Auswahlliste als Dialog. items: [{id, title, subtitle, gicon}] */
+/** Searchable selection list as a dialog. items: [{id, title, subtitle, gicon}] */
 function choose(parent, title, items, onPick) {
     const dialog = new Adw.Dialog({title, content_width: 440, content_height: 600});
     const view = new Adw.ToolbarView();
     view.add_top_bar(new Adw.HeaderBar());
 
     const search = new Gtk.SearchEntry({
-        placeholder_text: 'Suchen …',
+        placeholder_text: _('Search …'),
         margin_start: 12, margin_end: 12, margin_top: 6, margin_bottom: 6,
     });
     const list = new Gtk.ListBox({
@@ -51,7 +53,7 @@ function choose(parent, title, items, onPick) {
     }
     list.set_filter_func(row => core.matchesQuery({title: row.title, subtitle: row.subtitle}, search.text));
     search.connect('search-changed', () => list.invalidate_filter());
-    search.connect('activate', () => {  // Enter nimmt den ersten Treffer
+    search.connect('activate', () => {  // Enter takes the first match
         for (let r = list.get_first_child(); r; r = r.get_next_sibling()) {
             if (r.get_child_visible()) {
                 r.emit('activated');
@@ -69,7 +71,7 @@ function choose(parent, title, items, onPick) {
     search.grab_focus();
 }
 
-/** Zeilen einer Gruppe bei jeder Einstellungsänderung neu aufbauen. */
+/** Rebuilds the rows of a group whenever the setting changes. */
 function dynamicRows(page, group, settings, key, build) {
     let rows = [];
     const refresh = () => {
@@ -83,9 +85,9 @@ function dynamicRows(page, group, settings, key, build) {
     return refresh;
 }
 
-// ---------------------------------------------------------------- Gelerntes
+// ---------------------------------------------------------------- Learned emoji
 
-/** Live von der Engine, sonst aus der Datei. */
+/** Live from the engine, otherwise from the file. */
 function loadUsage(platform) {
     const live = platform.engine.getUsage();
     if (live)
@@ -103,12 +105,12 @@ function resetUsage(platform) {
         platform.usage.write({});
 }
 
-// ---------------------------------------------------------------- Seiten
+// ---------------------------------------------------------------- Pages
 
-/** Status-Zeile: läuft die Engine, ist sie aktiv, ist alles eingeschaltet? Live. */
+/** Status row: is the engine running, active, switched on? Updated live. */
 function statusGroup(page, settings, platform) {
     const group = new Adw.PreferencesGroup();
-    const row = new Adw.ActionRow({title: 'Engine', use_markup: false});
+    const row = new Adw.ActionRow({title: _('Engine'), use_markup: false});
     const icon = new Gtk.Image({pixel_size: 24});
     row.add_prefix(icon);
     const button = new Gtk.Button({valign: Gtk.Align.CENTER});
@@ -132,10 +134,10 @@ function statusGroup(page, settings, platform) {
         icon.add_css_class(status.state);
         row.subtitle = status.text;
         button.visible = action !== null;
-        button.label = action === 'repair' ? 'Reparieren' : 'IBus neu starten';
+        button.label = action === 'repair' ? _('Repair') : _('Restart IBus');
         button.tooltip_text = action === 'repair'
-            ? 'Setzt Emoji Everywhere wieder als IBus-Engine'
-            : 'Startet IBus und damit die Engine neu';
+            ? _('Makes Emoji Everywhere the IBus engine again')
+            : _('Restarts IBus and with it the engine');
     };
 
     const watcher = platform.ibus.watchGlobalEngine(name => {
@@ -149,13 +151,13 @@ function statusGroup(page, settings, platform) {
             else
                 platform.ibus.restart();
             button.sensitive = false;
-            row.subtitle = action === 'repair' ? 'Wird repariert …' : 'Wird neu gestartet …';
+            row.subtitle = action === 'repair' ? _('Repairing …') : _('Restarting …');
             platform.later(action === 'repair' ? 1 : 4, () => {
                 button.sensitive = true;
                 watcher.refresh();
             });
         } catch (e) {
-            row.subtitle = `Fehlgeschlagen: ${e.message}`;
+            row.subtitle = format(_('Failed: %s'), e.message);
         }
     });
 
@@ -179,81 +181,83 @@ function statusGroup(page, settings, platform) {
     return group;
 }
 
-function generalPage(window, settings, platform) {
-    const page = new Adw.PreferencesPage({title: 'Allgemein', icon_name: 'face-smile-symbolic'});
+function generalPage(window, settings, platform, ext) {
+    const page = new Adw.PreferencesPage({title: _('General'), icon_name: 'face-smile-symbolic'});
     page.add(statusGroup(page, settings, platform));
+    const locale = uiLocale(settings.get_string('language'));
 
-    // Vorschläge
+    // Suggestions
     const g = new Adw.PreferencesGroup({
-        title: 'Vorschläge',
-        description: 'Tippe : und den Anfang eines Namens, z. B. :thu → 👍. ' +
-            '↑/↓ wählen, Enter oder Tab übernehmen, Esc schließt. ' +
-            'Varianten: → öffnet sie (in der Leiste ohne Namen: ↑), ← bzw. ↓ geht zurück.',
+        title: _('Suggestions'),
+        description: _('Type : and the start of a name, e.g. :thu → 👍. ' +
+            '↑/↓ select, Enter or Tab insert, Esc closes. ' +
+            'Variants: → opens them (in the bar without names: ↑), ← or ↓ goes back.'),
     });
     const enabled = new Adw.SwitchRow({
-        title: 'Emoji-Vorschläge aktiv',
-        subtitle: platform.inputSources ? 'Auch über die Schnelleinstellungen umschaltbar' : '',
+        title: _('Emoji suggestions'),
+        subtitle: platform.inputSources ? _('Can also be switched in Quick Settings') : '',
     });
     settings.bind('enabled', enabled, 'active', Gio.SettingsBindFlags.DEFAULT);
     g.add(enabled);
 
     const minChars = Adw.SpinRow.new_with_range(1, 5, 1);
-    minChars.title = 'Popup ab … Zeichen';
-    minChars.subtitle = 'Wie viele Zeichen nach dem Doppelpunkt nötig sind';
+    minChars.title = _('Popup after … characters');
+    minChars.subtitle = _('How many characters are needed after the colon');
     settings.bind('min-chars', minChars, 'value', Gio.SettingsBindFlags.DEFAULT);
     g.add(minChars);
 
     const fuzzy = new Adw.SwitchRow({
-        title: 'Tippfehler verzeihen',
-        subtitle: 'Ab 4 Zeichen darf ein Buchstabe falsch, zu viel, zu wenig oder vertauscht sein (:smiel → 😄)',
+        title: _('Forgive typos'),
+        subtitle: _('From 4 characters on, one letter may be wrong, extra, missing or swapped (:smiel → 😄)'),
     });
     settings.bind('fuzzy', fuzzy, 'active', Gio.SettingsBindFlags.DEFAULT);
     g.add(fuzzy);
 
     const emoticons = new Adw.SwitchRow({
-        title: 'Emoticons ersetzen',
-        subtitle: ':) → 🙂, ;) → 😉, &lt;3 → ❤️ … sofort; :D, :P, xD erst am Wortende. Backspace direkt danach macht es rückgängig.',
+        title: _('Replace emoticons'),
+        subtitle: _(':) → 🙂, ;) → 😉, &lt;3 → ❤️ … immediately; :D, :P, xD at the end of the word. Backspace right after undoes it.'),
     });
     settings.bind('emoticons', emoticons, 'active', Gio.SettingsBindFlags.DEFAULT);
     g.add(emoticons);
     page.add(g);
 
-    // Anzeige
-    const look = new Adw.PreferencesGroup({title: 'Anzeige'});
+    // Display
+    const look = new Adw.PreferencesGroup({title: _('Display')});
+    look.add(languageRow(settings, ext));
     const names = new Adw.SwitchRow({
-        title: 'Namen anzeigen',
-        subtitle: 'An: Liste mit Namen untereinander · Aus: nur Emoji nebeneinander',
+        title: _('Show names'),
+        subtitle: _('On: list with names · Off: only emoji, side by side'),
     });
     settings.bind('show-names', names, 'active', Gio.SettingsBindFlags.DEFAULT);
     look.add(names);
 
     const hint = new Adw.SwitchRow({
-        title: 'Hinweiszeile anzeigen',
-        subtitle: '„← zurück“ oben im Popup, solange die Varianten eines Emoji offen sind. Emoji mit Varianten sind in der Liste mit › markiert.',
+        title: _('Show hint line'),
+        subtitle: _('“← back” at the top of the popup while the variants of an emoji are open. Emoji with variants are marked with › in the list.'),
     });
     settings.bind('show-hint', hint, 'active', Gio.SettingsBindFlags.DEFAULT);
     look.add(hint);
     page.add(look);
 
-    // Sprachen
+    // Languages of the emoji names
     const lg = new Adw.PreferencesGroup({
-        title: 'Sprachen',
-        description: 'Emoji-Namen und Schlagwörter in diesen Sprachen werden durchsucht. ' +
-            'Discord-Kurzcodes wie :joy: funktionieren immer.',
+        title: _('Emoji name languages'),
+        description: _('Emoji names and keywords in these languages are searched. ' +
+            'Discord shortcodes like :joy: always work.'),
     });
-    lg.set_header_suffix(iconButton('list-add-symbolic', 'Sprache hinzufügen', () => {
+    lg.set_header_suffix(iconButton('list-add-symbolic', _('Add language'), () => {
         const current = settings.get_strv('languages');
-        const items = core.sortByLanguageName(platform.dictionaries.languageCodes())
+        const items = core.sortByLanguageName(platform.dictionaries.languageCodes(), locale)
             .filter(c => !current.includes(c))
-            .map(c => ({id: c, title: core.languageName(c), subtitle: c}));
-        choose(window, 'Sprache hinzufügen', items,
+            .map(c => ({id: c, title: core.languageName(c, locale), subtitle: c}));
+        choose(window, _('Add language'), items,
             it => settings.set_strv('languages', core.added(settings.get_strv('languages'), it.id)));
     }));
     dynamicRows(page, lg, settings, 'languages', () => {
         const langs = settings.get_strv('languages');
         return langs.map(code => {
-            const row = new Adw.ActionRow({title: core.languageName(code), subtitle: code, use_markup: false});
-            const rm = iconButton('user-trash-symbolic', 'Entfernen', () =>
+            const row = new Adw.ActionRow({title: core.languageName(code, locale), subtitle: code, use_markup: false});
+            const rm = iconButton('user-trash-symbolic', _('Remove'), () =>
                 settings.set_strv('languages', core.removed(settings.get_strv('languages'), code)));
             rm.sensitive = langs.length > 1;
             row.add_suffix(rm);
@@ -272,22 +276,22 @@ function setCodes(settings, codes) {
     settings.set_value('custom-codes', new GLib.Variant('a{ss}', codes));
 }
 
-/** Dialog zum Anlegen/Bearbeiten eines Kürzels. */
+/** Dialog to add or edit a custom code. */
 function editCode(window, settings, oldCode = null) {
     const codes = getCodes(settings);
     const dialog = new Adw.AlertDialog({
-        heading: oldCode ? 'Kürzel bearbeiten' : 'Kürzel hinzufügen',
-        body: 'Tippe später :kürzel – im Popup erscheint dann dein Emoji oder Text. ' +
-            'Mit :kürzel: wird direkt ersetzt.',
+        heading: oldCode ? _('Edit code') : _('Add code'),
+        body: _('Later, type :code and your emoji or text appears in the popup. ' +
+            ':code: replaces it directly.'),
     });
     const list = new Gtk.ListBox({css_classes: ['boxed-list'], selection_mode: Gtk.SelectionMode.NONE});
-    const code = new Adw.EntryRow({title: 'Kürzel (ohne Doppelpunkte)', text: oldCode ?? ''});
-    const text = new Adw.EntryRow({title: 'Emoji oder Text', text: oldCode ? codes[oldCode] : ''});
+    const code = new Adw.EntryRow({title: _('Code (without colons)'), text: oldCode ?? ''});
+    const text = new Adw.EntryRow({title: _('Emoji or text'), text: oldCode ? codes[oldCode] : ''});
     list.append(code);
     list.append(text);
     dialog.set_extra_child(list);
-    dialog.add_response('cancel', 'Abbrechen');
-    dialog.add_response('save', 'Speichern');
+    dialog.add_response('cancel', _('Cancel'));
+    dialog.add_response('save', _('Save'));
     dialog.set_response_appearance('save', Adw.ResponseAppearance.SUGGESTED);
     dialog.set_default_response('save');
     dialog.set_close_response('cancel');
@@ -313,30 +317,30 @@ function editCode(window, settings, oldCode = null) {
 }
 
 function codesPage(window, settings) {
-    const page = new Adw.PreferencesPage({title: 'Kürzel', icon_name: 'document-edit-symbolic'});
+    const page = new Adw.PreferencesPage({title: _('Codes'), icon_name: 'document-edit-symbolic'});
     const g = new Adw.PreferencesGroup({
-        title: 'Eigene Kürzel',
-        description: 'Eigene Kurzcodes für Emoji oder ganze Textbausteine, z. B. ' +
-            ':shrug → ¯\\_(ツ)_/¯ oder :mfg → „Mit freundlichen Grüßen“. ' +
-            'Sie stehen im Popup vor gleichnamigen Emoji.',
+        title: _('Custom codes'),
+        description: _('Your own shortcodes for emoji or whole snippets of text, e.g. ' +
+            ':shrug → ¯\\_(ツ)_/¯ or :br → “Best regards”. ' +
+            'In the popup they come before emoji of the same name.'),
     });
-    g.set_header_suffix(iconButton('list-add-symbolic', 'Kürzel hinzufügen',
+    g.set_header_suffix(iconButton('list-add-symbolic', _('Add code'),
         () => editCode(window, settings)));
     dynamicRows(page, g, settings, 'custom-codes', () => {
         const codes = getCodes(settings);
         const keys = Object.keys(codes).sort();
         if (!keys.length) {
             return [new Adw.ActionRow({
-                title: 'Noch keine eigenen Kürzel',
-                subtitle: 'Mit + oben rechts anlegen',
+                title: _('No custom codes yet'),
+                subtitle: _('Add one with + at the top right'),
                 css_classes: ['dim-label'],
             })];
         }
         return keys.map(c => {
             const row = new Adw.ActionRow({title: `:${c}`, subtitle: codes[c], use_markup: false});
-            row.add_suffix(iconButton('document-edit-symbolic', 'Bearbeiten',
+            row.add_suffix(iconButton('document-edit-symbolic', _('Edit'),
                 () => editCode(window, settings, c)));
-            row.add_suffix(iconButton('user-trash-symbolic', 'Entfernen',
+            row.add_suffix(iconButton('user-trash-symbolic', _('Remove'),
                 () => setCodes(settings, core.withoutCode(getCodes(settings), c))));
             return row;
         });
@@ -349,41 +353,41 @@ function appsPage(window, settings, platform) {
     const page = new Adw.PreferencesPage({title: 'Apps', icon_name: 'view-app-grid-symbolic'});
 
     const g = new Adw.PreferencesGroup({
-        title: 'Ausnahmen',
-        description: 'In diesen Apps bleibt Emoji Everywhere still.' + (platform.inputSources
-            ? ' Die gerade aktive App kannst du auch direkt in den Schnelleinstellungen (Emoji ▸) ausnehmen.'
-            : ' Wirkt nur, wenn der Desktop der Engine die aktive App meldet (unter GNOME die Extension).'),
+        title: _('Exceptions'),
+        description: platform.inputSources
+            ? _('Emoji Everywhere stays quiet in these apps. You can also exclude the active app directly in Quick Settings (Emoji ▸).')
+            : _('Emoji Everywhere stays quiet in these apps. This only works if the desktop reports the active app to the engine (on GNOME, the extension does).'),
     });
-    g.set_header_suffix(iconButton('list-add-symbolic', 'App hinzufügen', () => {
+    g.set_header_suffix(iconButton('list-add-symbolic', _('Add app'), () => {
         const current = settings.get_strv('excluded-apps');
         const items = platform.apps.list()
             .filter(a => !current.includes(a.id))
             .map(a => ({...a, subtitle: a.id}))
-            .sort((a, b) => a.title.localeCompare(b.title, 'de'));
-        choose(window, 'App ausnehmen', items,
+            .sort((a, b) => a.title.localeCompare(b.title, uiLocale(settings.get_string('language'))));
+        choose(window, _('Exclude app'), items,
             it => settings.set_strv('excluded-apps', core.added(settings.get_strv('excluded-apps'), it.id)));
     }));
     dynamicRows(page, g, settings, 'excluded-apps', () => {
         const ids = settings.get_strv('excluded-apps');
         if (!ids.length)
-            return [new Adw.ActionRow({title: 'Keine Ausnahmen', css_classes: ['dim-label']})];
+            return [new Adw.ActionRow({title: _('No exceptions'), css_classes: ['dim-label']})];
         return ids.map(id => {
             const info = platform.apps.info(id);
             const row = new Adw.ActionRow({title: info?.title ?? id, subtitle: id, use_markup: false});
             row.add_prefix(new Gtk.Image({gicon: info?.gicon ?? platform.apps.fallbackIcon(), pixel_size: 32}));
-            row.add_suffix(iconButton('user-trash-symbolic', 'Entfernen', () =>
+            row.add_suffix(iconButton('user-trash-symbolic', _('Remove'), () =>
                 settings.set_strv('excluded-apps', core.removed(settings.get_strv('excluded-apps'), id))));
             return row;
         });
     });
     page.add(g);
 
-    const help = new Adw.PreferencesGroup({title: 'Funktioniert in einer App gar nicht?'});
+    const help = new Adw.PreferencesGroup({title: _('Not working in an app at all?')});
     help.add(new Adw.ActionRow({
-        title: 'Wahrscheinlich läuft sie über X11 ohne IBus-Unterstützung',
-        subtitle: 'Typisch für Snaps/Flatpaks, die X11 erzwingen (z. B. VS Code als Snap). ' +
-            'Prüfen mit „xlsclients“ im Terminal. Abhilfe: Version aus dem Paket-Repo nutzen ' +
-            'oder die App nativ unter Wayland starten (--enable-wayland-ime).',
+        title: _('It probably runs on X11 without IBus support'),
+        subtitle: _('Typical for snaps or flatpaks that force X11 (e.g. VS Code as a snap). ' +
+            'Check with “xlsclients” in a terminal. Fix: use the version from the package repository ' +
+            'or start the app natively on Wayland (--enable-wayland-ime).'),
         subtitle_lines: 0, use_markup: false,
     }));
     page.add(help);
@@ -391,42 +395,45 @@ function appsPage(window, settings, platform) {
 }
 
 function learnedPage(window, platform) {
-    const page = new Adw.PreferencesPage({title: 'Gelernt', icon_name: 'starred-symbolic'});
+    const page = new Adw.PreferencesPage({title: _('Learned'), icon_name: 'starred-symbolic'});
     const g = new Adw.PreferencesGroup({
-        title: 'Häufig benutzt',
-        description: 'Was du oft wählst, steht in den Vorschlägen weiter oben, auch vor ' +
-            `besser passenden Namen. Gewichte halbieren sich nach ${core.HALF_LIFE_DAYS} Tagen ` +
-            'ohne Benutzung. Du kannst sie hier anpassen; 0 oder 🗑 entfernt ein Emoji.',
+        title: _('Frequently used'),
+        description: format(_('What you choose often moves up in the suggestions, even ahead of ' +
+            'better matching names. Weights halve after %d days without use. ' +
+            'You can adjust them here; 0 or 🗑 removes an emoji.'), core.HALF_LIFE_DAYS),
     });
     page.add(g);
 
     let rows = [];
     let updating = false;
+    // Adding rows sets their value once; that is no change by the user
+    const onWeightChanged = row => {
+        if (!updating)
+            setWeight(platform, row.emoji, row.value);
+    };
     const refresh = () => {
         rows.forEach(r => g.remove(r));
         rows = [];
         const {live, items} = loadUsage(platform);
         if (!live) {
             rows.push(new Adw.ActionRow({
-                title: 'Engine läuft gerade nicht',
-                subtitle: 'Angezeigt wird der zuletzt gespeicherte Stand.',
+                title: _('The engine is not running'),
+                subtitle: _('Showing the last saved state.'),
                 css_classes: ['dim-label'],
             }));
         }
         if (!items.length)
-            rows.push(new Adw.ActionRow({title: 'Noch nichts gelernt', css_classes: ['dim-label']}));
+            rows.push(new Adw.ActionRow({title: _('Nothing learned yet'), css_classes: ['dim-label']}));
         for (const [emoji, weight, name] of items) {
             const row = Adw.SpinRow.new_with_range(0, 99, 0.5);
             row.use_markup = false;
             row.title = name ? `:${name}:` : emoji;
             row.digits = 1;
+            row.emoji = emoji;
             row.value = weight;
             row.add_prefix(new Gtk.Label({label: emoji, css_classes: ['title-2'], width_chars: 2}));
-            row.connect('notify::value', () => {
-                if (!updating)
-                    setWeight(platform, emoji, row.value);
-            });
-            row.add_suffix(iconButton('user-trash-symbolic', 'Vergessen', () => {
+            row.connect('notify::value', onWeightChanged);
+            row.add_suffix(iconButton('user-trash-symbolic', _('Forget'), () => {
                 setWeight(platform, emoji, 0);
                 refresh();
             }));
@@ -436,17 +443,17 @@ function learnedPage(window, platform) {
         rows.forEach(r => g.add(r));
         updating = false;
     };
-    g.set_header_suffix(iconButton('view-refresh-symbolic', 'Aktualisieren', refresh));
+    g.set_header_suffix(iconButton('view-refresh-symbolic', _('Refresh'), refresh));
 
     const danger = new Adw.PreferencesGroup();
-    const reset = new Adw.ButtonRow({title: 'Alles vergessen', css_classes: ['destructive-action']});
+    const reset = new Adw.ButtonRow({title: _('Forget everything'), css_classes: ['destructive-action']});
     reset.connect('activated', () => {
         const ask = new Adw.AlertDialog({
-            heading: 'Gelerntes zurücksetzen?',
-            body: 'Alle Gewichte werden gelöscht. Die Vorschläge sind danach wieder in der Standard-Reihenfolge.',
+            heading: _('Reset learned emoji?'),
+            body: _('All weights are deleted. The suggestions are back in their default order.'),
         });
-        ask.add_response('cancel', 'Abbrechen');
-        ask.add_response('reset', 'Zurücksetzen');
+        ask.add_response('cancel', _('Cancel'));
+        ask.add_response('reset', _('Reset'));
         ask.set_response_appearance('reset', Adw.ResponseAppearance.DESTRUCTIVE);
         ask.connect('response', (_d, r) => {
             if (r === 'reset') {
@@ -459,17 +466,47 @@ function learnedPage(window, platform) {
     danger.add(reset);
     page.add(danger);
 
-    // Beim Öffnen der Seite frisch laden (es wird ja nebenher weitergetippt)
+    // Reload when the page is shown (typing goes on meanwhile)
     page.connect('map', refresh);
     refresh();
     return page;
 }
 
-/** window: Adw.PreferencesWindow, settings: Gio.Settings, ext: ExtensionPreferences (unused so far), platform: siehe platform.js */
-export function buildPreferences(window, settings, _ext, platform = createPlatform()) {
+/** Language of the extension: system language or one of the bundled translations. */
+function languageRow(settings, ext) {
+    const languages = [['', N_('System language')],
+        ...(ext ? availableLanguages(ext) : ['en']).map(code => [code, LANGUAGE_NAMES[code] ?? code])];
+    const row = new Adw.ComboRow({
+        title: _('Language'),
+        subtitle: _('Applies to the menu and the popup immediately and to this window when reopened'),
+        model: Gtk.StringList.new(languages.map(([, label]) => _(label))),
+    });
+    const sync = () => {
+        const i = languages.findIndex(([code]) => code === settings.get_string('language'));
+        row.selected = Math.max(i, 0);
+    };
+    sync();
+    row.connect('notify::selected', () => {
+        const code = languages[row.selected]?.[0] ?? '';
+        if (settings.get_string('language') !== code)
+            settings.set_string('language', code);
+    });
+    const id = settings.connect('changed::language', sync);
+    row.connect('destroy', () => settings.disconnect(id));
+    return row;
+}
+
+/**
+ * window: Adw.PreferencesWindow, settings: Gio.Settings,
+ * ext: ExtensionPreferences, or a stand-in with path, metadata, gettext and ngettext (tests);
+ * null leaves the language alone. platform: see platform.js
+ */
+export function buildPreferences(window, settings, ext, platform = createPlatform()) {
+    if (ext)
+        applyLanguage(ext, settings.get_string('language'));
     window.set_default_size(640, 760);
     window.search_enabled = true;
-    window.add(generalPage(window, settings, platform));
+    window.add(generalPage(window, settings, platform, ext));
     window.add(codesPage(window, settings));
     window.add(appsPage(window, settings, platform));
     window.add(learnedPage(window, platform));

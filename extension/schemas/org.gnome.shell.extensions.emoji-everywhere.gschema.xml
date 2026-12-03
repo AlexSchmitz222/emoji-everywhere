@@ -1,46 +1,51 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-<!-- Wird von der Shell-Extension UND der IBus-Engine (engine.py) gelesen. -->
+<!-- Read by the Shell extension AND by the IBus engine (engine/engine.py). -->
 <schemalist>
   <schema id="org.gnome.shell.extensions.emoji-everywhere"
           path="/org/gnome/shell/extensions/emoji-everywhere/">
     <key name="enabled" type="b">
       <default>true</default>
-      <summary>Emoji-Vorschläge aktiv</summary>
+      <summary>Emoji suggestions on</summary>
+    </key>
+    <key name="language" type="s">
+      <default>''</default>
+      <summary>Language of the extension and the engine ('' = system language)</summary>
+      <description>Not to be confused with "languages", the languages of the emoji names.</description>
     </key>
     <key name="languages" type="as">
       <default>['en', 'de']</default>
-      <summary>Sprachen für Emoji-Namen und Schlagwörter</summary>
-      <description>Codes wie in /usr/share/ibus/dicts/emoji-CODE.dict</description>
+      <summary>Languages of the emoji names and keywords that are searched</summary>
+      <description>Codes as in /usr/share/ibus/dicts/emoji-CODE.dict</description>
     </key>
     <key name="min-chars" type="i">
       <range min="1" max="5"/>
       <default>2</default>
-      <summary>Popup erscheint ab so vielen Zeichen nach dem Doppelpunkt</summary>
+      <summary>The popup appears after this many characters after the colon</summary>
     </key>
     <key name="fuzzy" type="b">
       <default>true</default>
-      <summary>Tippfehler-Toleranz (ab 4 Zeichen, ein Fehler)</summary>
+      <summary>Forgive typos (one mistake, from 4 characters on)</summary>
     </key>
     <key name="show-names" type="b">
       <default>true</default>
-      <summary>Namen neben den Emoji anzeigen (sonst nur Emoji, waagerecht)</summary>
+      <summary>Show names next to the emoji (otherwise only emoji, horizontally)</summary>
     </key>
     <key name="show-hint" type="b">
       <default>true</default>
-      <summary>Hinweiszeile im Popup (→ Hautfarben / ← zurück)</summary>
+      <summary>Hint line in the popup while variants are open (← back)</summary>
     </key>
     <key name="emoticons" type="b">
       <default>false</default>
-      <summary>Emoticons am Wortende ersetzen (:) → 🙂, &lt;3 → ❤️ …)</summary>
+      <summary>Replace emoticons (:) → 🙂, &lt;3 → ❤️ …)</summary>
     </key>
     <key name="custom-codes" type="a{ss}">
       <default>{}</default>
-      <summary>Eigene Kurzcodes: Kürzel (ohne Doppelpunkte) → Emoji oder Text</summary>
+      <summary>Custom shortcodes: code (without colons) → emoji or text</summary>
     </key>
     <key name="excluded-apps" type="as">
       <default>[]</default>
-      <summary>App-IDs (z. B. firefox_firefox.desktop), in denen die Engine still bleibt</summary>
+      <summary>App IDs (e.g. firefox_firefox.desktop) in which the engine stays quiet</summary>
     </key>
   </schema>
 </schemalist>

@@ -1,12 +1,12 @@
 {
   "uuid": "emoji-everywhere@alexschmitz222.github.io",
   "name": "Emoji Everywhere",
-  "description": "Begleiter für die IBus-Engine Emoji Everywhere (:name tippen → Emoji): Schalter in den Schnelleinstellungen, Ausnahmen pro App, Sprachen, Anzeige und gelernte Emoji.",
+  "description": "Companion of the IBus engine Emoji Everywhere (type :name → emoji): switch in Quick Settings, exceptions per app, languages, display and learned emoji. The engine is included.",
   "shell-version": [
     "50"
   ],
   "settings-schema": "org.gnome.shell.extensions.emoji-everywhere",
   "gettext-domain": "emoji-everywhere@alexschmitz222.github.io",
-  "version-name": "2.0.1",
+  "version-name": "2.1.0",
   "url": "https://github.com/AlexSchmitz222/emoji-everywhere"
 }
