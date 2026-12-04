@@ -25,6 +25,8 @@ This works in apps that tell IBus the text around the cursor, which most GTK, Qt
 - **Custom codes:** `:shrug` → `¯\_(ツ)_/¯`, `:br` → “Best regards”. You add them in the preferences.
 - **Emoticons (optional):** `:)` → 🙂, `;)` → 😉, `<3` → ❤️ are replaced right away (also `<3<3<3`), `:D` `:P` `xD` at the end of the word. Backspace right after undoes the replacement.
 - **Multilingual search:** besides the Discord shortcodes, CLDR names and keywords in any languages are searched (`:feuer`, `:feu`, `:fire` → 🔥).
+- **Keyboard shortcuts:** with [Quick Actions](https://github.com/AlexSchmitz222/quick-actions), a shortcut switches emoji input on or off – everywhere
+  or only in the active app.
 - **English or German interface:** the language of the preferences, the menu and the popup can be chosen in the preferences (system language by default).
 
 ## Installation

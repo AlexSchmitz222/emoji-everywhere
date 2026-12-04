@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-04
+
+### Added
+
+- Actions for other extensions over D-Bus (`io.github.alexschmitz222.Actions1`, provider
+  `EmojiEverywhere`), e.g. for keyboard shortcuts in Quick Actions: emoji input on or off,
+  and on or off in the active app (an exception, as in the Quick Settings menu); both show a
+  short on-screen message.
+
 ## [2.1.0] - 2026-12-03
 
 ### Added
@@ -56,6 +65,7 @@ First release (`"version": 1`).
 - Extension and engine packed into one ZIP; desktop-neutral core with a GNOME adapter.
 - Engine log with rotation, crashes in their own `crash.log`.
 
+[2.2.0]: https://github.com/AlexSchmitz222/emoji-everywhere/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/AlexSchmitz222/emoji-everywhere/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/AlexSchmitz222/emoji-everywhere/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/AlexSchmitz222/emoji-everywhere/compare/v1.0.0...v2.0.0

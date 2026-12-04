@@ -90,7 +90,7 @@ msgid "facing right"
 msgstr "nach rechts"
 
 #. Translators: description of the input source in the IBus component
-#: extension/core/engineText.js:47 extension/extension.js:38
+#: extension/core/engineText.js:47 extension/extension.js:39
 msgid "Type :name for emoji"
 msgstr ":name tippen für Emoji"
 
@@ -172,19 +172,45 @@ msgstr "Läuft, Vorschläge sind aber ausgeschaltet."
 msgid "Running and active."
 msgstr "Läuft und ist aktiv."
 
-#: extension/extension.js:45
+#: extension/core/logic.js:192
+msgid "Emoji input on or off"
+msgstr "Emoji-Eingabe an oder aus"
+
+#: extension/core/logic.js:193
+msgid "Emoji input in the active app on or off"
+msgstr "Emoji-Eingabe in der aktiven App an oder aus"
+
+#: extension/extension.js:46
 msgid "Settings"
 msgstr "Einstellungen"
 
-#: extension/extension.js:58
+#: extension/extension.js:59
 #, c-format
 msgid "off in %s"
 msgstr "aus in %s"
 
-#: extension/extension.js:66
+#: extension/extension.js:67
 #, c-format
 msgid "Active in %s"
 msgstr "In %s aktiv"
+
+#: extension/extension.js:186
+msgid "Emoji on"
+msgstr "Emoji an"
+
+#: extension/extension.js:186
+msgid "Emoji off"
+msgstr "Emoji aus"
+
+#: extension/extension.js:194
+#, c-format
+msgid "Emoji off in %s"
+msgstr "Emoji aus in %s"
+
+#: extension/extension.js:194
+#, c-format
+msgid "Emoji on in %s"
+msgstr "Emoji an in %s"
 
 #: extension/gnome/prefsUi.js:35
 msgid "Search …"

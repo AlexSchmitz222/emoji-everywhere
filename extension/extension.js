@@ -24,6 +24,7 @@ import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keybo
 import {_, format, setTranslator} from './core/i18n.js';
 import * as core from './core/logic.js';
 import {applyLanguage} from './gnome/language.js';
+import {ActionsService} from './gnome/actions.js';
 
 const ICON = 'face-smile-symbolic';
 
@@ -102,7 +103,9 @@ export default class EmojiEverywhereExtension extends Extension {
             applyLanguage(this, this._settings.get_string('language'));
             this._destroyIndicator();   // the menu texts are set once, so build it anew
             this._addIndicator();
+            this._actions?.changed();
         });
+        this._startActions();
         this._addIndicator();
 
         this._focusId = global.display.connect('notify::focus-window', () => this._onFocus());
@@ -143,6 +146,8 @@ export default class EmojiEverywhereExtension extends Extension {
     }
 
     disable() {
+        this._actions?.destroy();
+        this._actions = null;
         global.display.disconnect(this._focusId);
         global.stage.disconnect(this._keyFocusId);
         Gio.bus_unwatch_name(this._watchId);
@@ -158,6 +163,38 @@ export default class EmojiEverywhereExtension extends Extension {
         setTranslator();
         this._tracker = null;
         this.focusedApp = null;
+    }
+
+    /** Keyboard shortcuts in Quick Actions can switch emoji input (core.emojiActions). */
+    _startActions() {
+        try {
+            this._actions = new ActionsService(core.ACTIONS_PROVIDER, {
+                list: () => core.emojiActions(),
+                activate: id => this._activateAction(id),
+            });
+        } catch (e) {
+            console.warn(`Emoji Everywhere: actions for other extensions are not available: ${e.message}`);
+            this._actions = null;
+        }
+    }
+
+    _activateAction(id) {
+        if (id === 'toggle') {
+            const on = !this._settings.get_boolean('enabled');
+            this._settings.set_boolean('enabled', on);
+            Main.osdWindowManager.showOne(global.display.get_current_monitor(),
+                Gio.Icon.new_for_string(ICON), on ? _('Emoji on') : _('Emoji off'), null, null);
+            return true;
+        }
+        if (id === 'toggle-app' && this.focusedApp) {
+            const app = this.focusedApp;
+            const list = core.toggledExclusion(this._settings.get_strv('excluded-apps'), app.get_id());
+            this._settings.set_strv('excluded-apps', list);
+            Main.osdWindowManager.showOne(global.display.get_current_monitor(), Gio.Icon.new_for_string(ICON),
+                format(list.includes(app.get_id()) ? _('Emoji off in %s') : _('Emoji on in %s'), app.get_name()), null, null);
+            return true;
+        }
+        return false;
     }
 
     _addIndicator() {

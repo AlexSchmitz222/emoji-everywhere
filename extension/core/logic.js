@@ -183,6 +183,19 @@ export function removed(list, item) {
     return list.filter(x => x !== item);
 }
 
+// ---- actions for other extensions (Actions1, e.g. keyboard shortcuts in Quick Actions) ----
+
+export const ACTIONS_PROVIDER = 'EmojiEverywhere';
+
+/** The offered actions: [[id, 'activate', label]]. Contract: Quick Actions, HACKING.md "Actions1". */
+export const emojiActions = () => [
+    ['toggle', 'activate', _('Emoji input on or off')],
+    ['toggle-app', 'activate', _('Emoji input in the active app on or off')],
+];
+
+/** Exceptions after switching the active app: excluded ↔ active. */
+export const toggledExclusion = (list, appId) => (list.includes(appId) ? removed(list, appId) : added(list, appId));
+
 /** Filters the entries of a searchable selection dialog. */
 export function matchesQuery({title, subtitle = ''}, query) {
     const q = query.trim().toLowerCase();

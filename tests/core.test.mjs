@@ -148,3 +148,9 @@ test('engine and setup texts are listed for translation', async () => {
         marked.add(m[1]);
     assert.deepEqual([...marked].sort(), [...ENGINE_TEXTS].sort());
 });
+
+test('actions for other extensions: switch everywhere or in the active app', () => {
+    assert.deepEqual(core.emojiActions().map(([id, kind]) => `${kind} ${id}`), ['activate toggle', 'activate toggle-app']);
+    assert.deepEqual(core.toggledExclusion(['org.gnome.Ptyxis'], 'org.gnome.Ptyxis'), []);
+    assert.deepEqual(core.toggledExclusion(['a'], 'b'), ['a', 'b']);
+});
