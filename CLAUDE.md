@@ -11,3 +11,10 @@ Die Engine liest die Sprache aus dem Schlüssel `language` (nicht `languages`, d
 ## Aktionen für andere Extensions (seit 2.2.0)
 
 Emoji Everywhere bietet über die gemeinsame D-Bus-Schnittstelle `io.github.alexschmitz222.Actions1` (Vertrag: `HACKING.md` von quick-actions, Abschnitt „Actions1“) die Aktionen `toggle` (Emoji-Eingabe an/aus) und `toggle-app` (an/aus in der aktiven App, als Ausnahme in `excluded-apps`) an, z. B. für Tastenkürzel in Quick Actions. Liste und Regeln stehen in `core/logic.js` (`emojiActions`, `toggledExclusion`), der D-Bus-Teil in `gnome/actions.js` (dieselbe generische Datei wie in den anderen Extensions; Anbietername `EmojiEverywhere`, Pfad `/io/github/alexschmitz222/Actions/EmojiEverywhere`). Kein direkter JS-Bezug zu Quick Actions.
+
+## Kopfzeile und Logo (seit 2.3.0)
+
+Das Zahnrad sitzt rechts im Kopf des Quick-Settings-Menüs (`gnome/settingsButton.js`, in allen
+Extensions des Autors gleich, aber keine synchronisierte gemeinsame Datei – Änderungen überall
+gleichzeitig machen; Regeln in der globalen CLAUDE.md). Logo: `docs/logo.svg`
+(Material Design Icons, Apache-2.0).

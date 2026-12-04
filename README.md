@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" alt="" width="96" align="right">
+
 # Emoji Everywhere 🙂
 
 Type `:name` and a popup with matching emoji opens at the cursor, like in Discord or WhatsApp.
@@ -66,7 +68,7 @@ gnome-extensions uninstall emoji-everywhere@alexschmitz222.github.io
 
 ## Usage
 
-- **Quick Settings:** an “Emoji” switch. Its menu excludes the active app with one click.
+- **Quick Settings:** an “Emoji” switch. Its menu excludes the active app with one click; the gear in its header opens the preferences.
 - **Preferences** (`gnome-extensions prefs emoji-everywhere@alexschmitz222.github.io`):
   - *General:* engine status, on/off, popup after how many characters, typo tolerance, emoticons, language, names or only emoji (horizontal), languages of the emoji names
   - *Codes:* custom shortcodes and snippets of text
@@ -161,6 +163,8 @@ in [emojidb.py](extension/engine/emojidb.py)), then run
 ## License
 
 GPL-2.0-or-later, see [LICENSE](LICENSE).
+
+The logo (`docs/logo.svg`) uses the icon "emoticon-happy-outline" from [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers, Apache-2.0.
 
 The shortcodes in `extension/engine/data/shortcodes.json` come from [Emojibase](https://emojibase.dev) (version 18, sets iamcal, github and emojibase), © Miles Johnson, MIT license, see [extension/engine/data/LICENSE-emojibase](extension/engine/data/LICENSE-emojibase).
 The engine loads emoji names and keywords at run time from the Unicode CLDR data that IBus ships on the system.

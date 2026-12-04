@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-04
+
+### Changed
+
+- The settings button (gear) sits at the right of the Quick Settings menu header instead of
+  a "Settings" entry – the same in all of the author's extensions.
+
+### Added
+
+- Logo (`docs/logo.svg`) from Material Design Icons by Pictogrammers.
+
 ## [2.2.0] - 2026-12-04
 
 ### Added

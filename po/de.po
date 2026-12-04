@@ -90,7 +90,7 @@ msgid "facing right"
 msgstr "nach rechts"
 
 #. Translators: description of the input source in the IBus component
-#: extension/core/engineText.js:47 extension/extension.js:39
+#: extension/core/engineText.js:47 extension/extension.js:40
 msgid "Type :name for emoji"
 msgstr ":name tippen für Emoji"
 
@@ -180,34 +180,30 @@ msgstr "Emoji-Eingabe an oder aus"
 msgid "Emoji input in the active app on or off"
 msgstr "Emoji-Eingabe in der aktiven App an oder aus"
 
-#: extension/extension.js:46
-msgid "Settings"
-msgstr "Einstellungen"
-
-#: extension/extension.js:59
+#: extension/extension.js:62
 #, c-format
 msgid "off in %s"
 msgstr "aus in %s"
 
-#: extension/extension.js:67
+#: extension/extension.js:70
 #, c-format
 msgid "Active in %s"
 msgstr "In %s aktiv"
 
-#: extension/extension.js:186
+#: extension/extension.js:189
 msgid "Emoji on"
 msgstr "Emoji an"
 
-#: extension/extension.js:186
+#: extension/extension.js:189
 msgid "Emoji off"
 msgstr "Emoji aus"
 
-#: extension/extension.js:194
+#: extension/extension.js:197
 #, c-format
 msgid "Emoji off in %s"
 msgstr "Emoji aus in %s"
 
-#: extension/extension.js:194
+#: extension/extension.js:197
 #, c-format
 msgid "Emoji on in %s"
 msgstr "Emoji an in %s"
@@ -477,3 +473,7 @@ msgstr "Sprache"
 #: extension/gnome/prefsUi.js:481
 msgid "Applies to the menu and the popup immediately and to this window when reopened"
 msgstr "Wirkt sofort im Menü und im Popup, in diesem Fenster beim nächsten Öffnen"
+
+#: extension/gnome/settingsButton.js:19
+msgid "Settings"
+msgstr "Einstellungen"

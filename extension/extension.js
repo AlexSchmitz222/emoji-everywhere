@@ -6,7 +6,7 @@
 // calls the same functions and reports the active app to the engine over D-Bus
 // (io.github.EmojiEverywhere.SetFocusedApp).
 //  * tells the IBus engine which app has the focus -> exceptions per app
-//  * switch in Quick Settings, with the menu "Active in <app>" / "Settings"
+//  * switch in Quick Settings, with the menu "Active in <app>" and the settings button
 //  * repairs the input source when GNOME silently falls back to xkb:us::eng
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -25,6 +25,7 @@ import {_, format, setTranslator} from './core/i18n.js';
 import * as core from './core/logic.js';
 import {applyLanguage} from './gnome/language.js';
 import {ActionsService} from './gnome/actions.js';
+import {addToQuickMenuHeader, settingsButton} from './gnome/settingsButton.js';
 
 const ICON = 'face-smile-symbolic';
 
@@ -37,13 +38,15 @@ class EmojiToggle extends QuickMenuToggle {
         this._settings.bind('enabled', this, 'checked', Gio.SettingsBindFlags.DEFAULT);
 
         this.menu.setHeader(ICON, 'Emoji Everywhere', _('Type :name for emoji'));
+        addToQuickMenuHeader(this.menu, settingsButton('emoji-everywhere', () => {
+            Main.panel.closeQuickSettings();
+            ext.openPreferences();
+        }));
 
         this._appItem = new PopupMenu.PopupSwitchMenuItem('', false);
         this._appItem.connect('toggled', (_item, on) => this._setExcluded(!on));
         this.menu.addMenuItem(this._appItem);
 
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this.menu.addAction(_('Settings'), () => ext.openPreferences());
 
         this.menu.connect('open-state-changed', (_m, open) => {
             if (open)

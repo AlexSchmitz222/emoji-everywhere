@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Settings button (gear) in the Quick Settings header: the same in all of the author's extensions */
+.emoji-everywhere-settings-button {
+  padding: 4px;
+  border-radius: 99px;
+}
+
+.emoji-everywhere-settings-button:hover,
+.emoji-everywhere-settings-button:focus {
+  background-color: rgba(127, 127, 127, 0.2);
+}
+
+.emoji-everywhere-settings-button StIcon {
+  icon-size: 14px;
+  color: rgba(127, 127, 127, 1);
+}
