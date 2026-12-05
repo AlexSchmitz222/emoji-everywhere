@@ -18,12 +18,31 @@ import {DBUS, ENGINE_ID, languageCodes} from '../core/logic.js';
 const DICT_DIR = '/usr/share/ibus/dicts';
 
 function engineAdapter() {
+    const owned = () => {
+        try {
+            return Gio.DBus.session.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus',
+                'org.freedesktop.DBus', 'NameHasOwner', new GLib.Variant('(s)', [DBUS.name]),
+                null, Gio.DBusCallFlags.NONE, 1000, null).deepUnpack()[0];
+        } catch {
+            return false;
+        }
+    };
+    const ask = (method, params, timeout) => Gio.DBus.session.call_sync(DBUS.name, DBUS.path, DBUS.iface,
+        method, params, null, Gio.DBusCallFlags.NO_AUTO_START, timeout, null);
+    // null = the engine is not running. A running engine that is slow (it blocks while it
+    // rebuilds its emoji database) gets more time and is never taken for "not running": the
+    // caller would then write usage.json behind its back, and the engine would overwrite it.
     const call = (method, params = null) => {
         try {
-            return Gio.DBus.session.call_sync(DBUS.name, DBUS.path, DBUS.iface, method, params,
-                null, Gio.DBusCallFlags.NO_AUTO_START, 1000, null);
+            return ask(method, params, 1000);
         } catch {
-            return null;  // engine not running
+            if (!owned())
+                return null;
+            try {
+                return ask(method, params, 10000);
+            } catch (e2) {
+                throw new Error(`the engine does not answer (${e2.message})`);
+            }
         }
     };
     return {

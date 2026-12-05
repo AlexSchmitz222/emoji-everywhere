@@ -381,10 +381,16 @@ class EmojiEngine(IBus.Engine):
         self.composer.choose(page_start + index)
 
     def do_cursor_up(self):
-        self.composer.process(None, 'Up', False)
+        self.composer.scroll(-1)
 
     def do_cursor_down(self):
-        self.composer.process(None, 'Down', False)
+        self.composer.scroll(1)
+
+    def do_page_up(self):
+        self.composer.jump(-PAGE_SIZE)
+
+    def do_page_down(self):
+        self.composer.jump(PAGE_SIZE)
 
     def do_set_surrounding_text(self, text, cursor_pos, anchor_pos):
         if self._field() == 'off':

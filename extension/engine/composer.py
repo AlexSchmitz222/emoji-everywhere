@@ -583,6 +583,17 @@ class Composer:
             return 1
         return 0
 
+    def scroll(self, step):
+        """Mouse wheel over the candidate popup: previous/next, whatever the layout."""
+        if self.cands and step:
+            self._move(step)
+
+    def jump(self, amount):
+        """The popup's page buttons: move the selection by `amount`, stopping at the ends."""
+        if self.cands and amount:
+            self.sel = max(0, min(len(self.cands) - 1, self.sel + amount))
+            self._render()
+
     def _move(self, step):
         self.sel = (self.sel + step) % len(self.cands)
         self._render()
@@ -613,6 +624,9 @@ class Composer:
             return False
         if key == 'BackSpace' and self._revert_conversion():
             return True
+        if ch and ch.isdigit() and self.last_conv and self.last_conv[1] == '<3':
+            # "<30 min": the digit shows the "<3" was a comparison, put it back
+            self._revert_conversion()
         if ch:
             self.last_conv = None
         if ch == ':' and not (self.prev and (self.prev.isalnum() or self.prev in ':/')):

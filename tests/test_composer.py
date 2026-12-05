@@ -608,6 +608,11 @@ class EmoticonTest(unittest.TestCase):
         a.type('0 Leute')                               # actually meant "<30"
         self.assertEqual(a.text, 'ich <30 Leute')
 
+    def test_digit_after_heart_puts_it_back(self):
+        a = self.app()
+        a.type('ab <30 min')                            # a comparison, not a heart
+        self.assertEqual(a.text, 'ab <30 min')
+
     def test_after_revert_next_heart_converts(self):
         a = self.app()
         a.type('<3')
