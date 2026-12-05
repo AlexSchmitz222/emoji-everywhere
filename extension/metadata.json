@@ -7,6 +7,6 @@
   ],
   "settings-schema": "org.gnome.shell.extensions.emoji-everywhere",
   "gettext-domain": "emoji-everywhere@alexschmitz222.github.io",
-  "version-name": "2.4.0",
+  "version-name": "2.4.1",
   "url": "https://github.com/AlexSchmitz222/emoji-everywhere"
 }

@@ -4,12 +4,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.1] - 2026-12-05
+
+### Fixed
+
+- An unused bundled icon was removed.
+- Shared preferences frame: the icons folder is added to GTK's icon theme only once per
+  preferences process, the language choice disconnects from the settings when the window
+  closes, and a stored language that is not bundled stays visible instead of being reset.
+- Icons that are not bundled fall back to the theme's generic icons again.
+
 ## [2.4.0] - 2026-12-05
 
 ### Changed
 
 - All icons the extension shows itself – including those that came from GNOME's icon theme
-  before (gear, play, volume, trash, …) – are Material Design Icons by Pictogrammers, bundled
+  before (gear, smiley, add, trash, status, …) – are Material Design Icons by Pictogrammers, bundled
   in `extension/icons/`, so they look the same on every desktop theme. App and file icons
   stay the theme's.
 - The preferences are built like those of the author's other extensions: every page starts

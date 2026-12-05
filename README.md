@@ -164,7 +164,7 @@ in [emojidb.py](extension/engine/emojidb.py)), then run
 
 GPL-2.0-or-later, see [LICENSE](LICENSE).
 
-The logo (`docs/logo.svg`) uses the icon "emoticon-happy-outline" from [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers, Apache-2.0. The other icons in `extension/icons/` (gear, playback, volume, …) are Material Design Icons as well; each SVG names its source.
+The logo (`docs/logo.svg`) uses the icon "emoticon-happy-outline" from [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers, Apache-2.0. The other icons in `extension/icons/` (gear, smiley, add, trash, status, …) are Material Design Icons as well; each SVG names its source.
 
 The shortcodes in `extension/engine/data/shortcodes.json` come from [Emojibase](https://emojibase.dev) (version 18, sets iamcal, github and emojibase), © Miles Johnson, MIT license, see [extension/engine/data/LICENSE-emojibase](extension/engine/data/LICENSE-emojibase).
 The engine loads emoji names and keywords at run time from the Unicode CLDR data that IBus ships on the system.
