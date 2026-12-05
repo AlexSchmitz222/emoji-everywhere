@@ -208,20 +208,20 @@ msgstr "Emoji aus in %s"
 msgid "Emoji on in %s"
 msgstr "Emoji an in %s"
 
-#: extension/gnome/prefsCommon.js:38
+#: extension/gnome/prefsCommon.js:40
 #, c-format
 msgid "Version %s"
 msgstr "Version %s"
 
-#: extension/gnome/prefsCommon.js:64
+#: extension/gnome/prefsCommon.js:66
 msgid "System language"
 msgstr "Systemsprache"
 
-#: extension/gnome/prefsCommon.js:68 extension/gnome/prefsCommon.js:84
+#: extension/gnome/prefsCommon.js:74 extension/gnome/prefsCommon.js:94
 msgid "Language"
 msgstr "Sprache"
 
-#: extension/gnome/prefsCommon.js:69
+#: extension/gnome/prefsCommon.js:75
 msgid "Applies to the extension immediately and to this window when it is reopened"
 msgstr "Gilt für die Extension sofort und für dieses Fenster beim nächsten Öffnen"
 
@@ -393,6 +393,10 @@ msgstr "Mit + oben rechts anlegen"
 #: extension/gnome/prefsUi.js:343
 msgid "Edit"
 msgstr "Bearbeiten"
+
+#: extension/gnome/prefsUi.js:355
+msgid "Apps"
+msgstr "Apps"
 
 #: extension/gnome/prefsUi.js:358
 msgid "Exceptions"

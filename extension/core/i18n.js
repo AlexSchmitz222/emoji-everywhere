@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Translation helpers shared by the pure modules (rules.js, detect.js, standby.js).
+// Translation helpers shared by the pure modules (the suggestion and code modules).
 //
 // Those modules must stay free of GNOME imports so they can be tested with node.
 // extension.js and prefs.js install the extension's gettext functions here on

@@ -41,7 +41,7 @@ The extension and the IBus engine come together in one ZIP. It is installed to
 Finished versions are in [releases/](releases/):
 
 ```bash
-gnome-extensions install --force releases/emoji-everywhere@alexschmitz222.github.io-v2.1.0.shell-extension.zip
+gnome-extensions install --force releases/emoji-everywhere@alexschmitz222.github.io-v2.4.2.shell-extension.zip
 bash ~/.local/share/gnome-shell/extensions/emoji-everywhere@alexschmitz222.github.io/setup-engine.sh
 ```
 
@@ -83,6 +83,8 @@ All changes apply immediately, no restart needed.
 
 - Learned emoji are stored in `~/.local/share/emoji-everywhere/usage.json` and `variants.json`, on this computer only. Nothing is learned in private (incognito) fields.
 - In password, PIN and number fields the engine does nothing at all and does not even keep the text.
+  This only covers fields that declare themselves as password fields: a password prompt in a
+  terminal does not, so a password that begins with `:` is shown as a suggestion there.
 - The engine log `~/.cache/emoji-everywhere/engine.log` holds only starts and errors, never key presses. It rotates at 256 KB, keeping at most two old files (`engine.log.1`, `.2`). Engine crashes (e.g. segfaults in GLib) land with the Python stack in `~/.cache/emoji-everywhere/crash.log`.
 - Nothing is sent over the network.
 

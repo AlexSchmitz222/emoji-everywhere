@@ -12,7 +12,6 @@ XML=/usr/share/ibus/component/emoji-everywhere.xml
 META="$DIR/metadata.json"
 meta() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$META" "$1"; }
 UUID="$(meta uuid)"
-VERSION="$(meta version-name)"
 ENGINE="$DIR/engine/engine.py"
 SCHEMA_DIR="$DIR/schemas"
 SCHEMA_ID=org.gnome.shell.extensions.emoji-everywhere
@@ -83,8 +82,7 @@ cat >"$TMP_XML" <<EOF
 <component>
   <name>org.freedesktop.IBus.EmojiEverywhere</name>
   <description>Emoji Everywhere</description>
-  <exec>/usr/bin/python3 $ENGINE --ibus</exec>
-  <version>$VERSION</version>
+  <exec>/usr/bin/python3 '$ENGINE' --ibus</exec>
   <author>local</author>
   <license>GPL-2.0-or-later</license>
   <homepage>$(meta url)</homepage>

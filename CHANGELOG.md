@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.2] - 2026-12-05
+
+### Fixed
+
+- `setup-engine.sh` quotes the engine path in the IBus component, so the engine starts also
+  when the extension lives in a folder whose name contains a space. The component no longer
+  carries the version, so a new release does not ask for administrator rights again.
+- The "Apps" page title is translated.
+- README: says that the protection covers only fields that declare themselves as password
+  fields (a password prompt in a terminal does not).
+- README: the install example names the current release.
+
 ## [2.4.1] - 2026-12-05
 
 ### Fixed

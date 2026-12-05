@@ -352,7 +352,7 @@ function codesPage(window, settings, ext) {
 }
 
 function appsPage(window, settings, platform, ext) {
-    const page = addPage(window, ext, 'Apps', 'view-app-grid-symbolic');
+    const page = addPage(window, ext, _('Apps'), 'view-app-grid-symbolic');
 
     const g = new Adw.PreferencesGroup({
         title: _('Exceptions'),
