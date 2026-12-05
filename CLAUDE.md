@@ -18,3 +18,10 @@ Das Zahnrad sitzt rechts im Kopf des Quick-Settings-Menüs (`gnome/settingsButto
 Extensions des Autors gleich, aber keine synchronisierte gemeinsame Datei – Änderungen überall
 gleichzeitig machen; Regeln in der globalen CLAUDE.md). Logo: `docs/logo.svg`
 (Material Design Icons, Apache-2.0).
+
+## Icons und Einstellungsfenster (seit 2.4.0)
+
+Alle eigenen Symbole (auch frühere GNOME-Theme-Symbole) liegen als MDI-Dateien in
+`extension/icons/` und laufen über `gnome/icons.js`. Das Einstellungsfenster nutzt den
+gemeinsamen Rahmen `gnome/prefsCommon.js` (Kopf mit Logo, Name und Version; „General“ zuerst,
+Sprache zuletzt). Beides sind gemeinsame Dateien, Regeln in der globalen CLAUDE.md.

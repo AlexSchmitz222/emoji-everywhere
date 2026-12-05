@@ -86,7 +86,7 @@ msgid "facing right"
 msgstr ""
 
 #. Translators: description of the input source in the IBus component
-#: extension/core/engineText.js:47 extension/extension.js:40
+#: extension/core/engineText.js:47 extension/extension.js:41
 msgid "Type :name for emoji"
 msgstr ""
 
@@ -176,300 +176,305 @@ msgstr ""
 msgid "Emoji input in the active app on or off"
 msgstr ""
 
-#: extension/extension.js:62
+#: extension/extension.js:63
 #, c-format
 msgid "off in %s"
 msgstr ""
 
-#: extension/extension.js:70
+#: extension/extension.js:71
 #, c-format
 msgid "Active in %s"
 msgstr ""
 
-#: extension/extension.js:189
+#: extension/extension.js:192
 msgid "Emoji on"
 msgstr ""
 
-#: extension/extension.js:189
+#: extension/extension.js:192
 msgid "Emoji off"
 msgstr ""
 
-#: extension/extension.js:197
+#: extension/extension.js:200
 #, c-format
 msgid "Emoji off in %s"
 msgstr ""
 
-#: extension/extension.js:197
+#: extension/extension.js:200
 #, c-format
 msgid "Emoji on in %s"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:35
+#: extension/gnome/prefsCommon.js:38
+#, c-format
+msgid "Version %s"
+msgstr ""
+
+#: extension/gnome/prefsCommon.js:64
+msgid "System language"
+msgstr ""
+
+#: extension/gnome/prefsCommon.js:68 extension/gnome/prefsCommon.js:84
+msgid "Language"
+msgstr ""
+
+#: extension/gnome/prefsCommon.js:69
+msgid "Applies to the extension immediately and to this window when it is reopened"
+msgstr ""
+
+#: extension/gnome/prefsUi.js:37
 msgid "Search …"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:113
+#: extension/gnome/prefsUi.js:115
 msgid "Engine"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:137
+#: extension/gnome/prefsUi.js:139
 msgid "Repair"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:137
+#: extension/gnome/prefsUi.js:139
 msgid "Restart IBus"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:139
+#: extension/gnome/prefsUi.js:141
 msgid "Makes Emoji Everywhere the IBus engine again"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:140
+#: extension/gnome/prefsUi.js:142
 msgid "Restarts IBus and with it the engine"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:154
+#: extension/gnome/prefsUi.js:156
 msgid "Repairing …"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:154
+#: extension/gnome/prefsUi.js:156
 msgid "Restarting …"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:160
+#: extension/gnome/prefsUi.js:162
 #, c-format
 msgid "Failed: %s"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:185
+#: extension/gnome/prefsUi.js:187
 msgid "General"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:191
+#: extension/gnome/prefsUi.js:193
 msgid "Suggestions"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:192
+#: extension/gnome/prefsUi.js:194
 msgid "Type : and the start of a name, e.g. :thu → 👍. ↑/↓ select, Enter or Tab insert, Esc closes. Variants: → opens them (in the bar without names: ↑), ← or ↓ goes back."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:197
+#: extension/gnome/prefsUi.js:199
 msgid "Emoji suggestions"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:198
+#: extension/gnome/prefsUi.js:200
 msgid "Can also be switched in Quick Settings"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:204
+#: extension/gnome/prefsUi.js:206
 msgid "Popup after … characters"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:205
+#: extension/gnome/prefsUi.js:207
 msgid "How many characters are needed after the colon"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:210
+#: extension/gnome/prefsUi.js:212
 msgid "Forgive typos"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:211
+#: extension/gnome/prefsUi.js:213
 msgid "From 4 characters on, one letter may be wrong, extra, missing or swapped (:smiel → 😄)"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:217
+#: extension/gnome/prefsUi.js:219
 msgid "Replace emoticons"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:218
+#: extension/gnome/prefsUi.js:220
 msgid ":) → 🙂, ;) → 😉, &lt;3 → ❤️ … immediately; :D, :P, xD at the end of the word. Backspace right after undoes it."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:225
+#: extension/gnome/prefsUi.js:227
 msgid "Display"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:228
+#: extension/gnome/prefsUi.js:229
 msgid "Show names"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:229
+#: extension/gnome/prefsUi.js:230
 msgid "On: list with names · Off: only emoji, side by side"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:235
+#: extension/gnome/prefsUi.js:236
 msgid "Show hint line"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:236
+#: extension/gnome/prefsUi.js:237
 msgid "“← back” at the top of the popup while the variants of an emoji are open. Emoji with variants are marked with › in the list."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:244
+#: extension/gnome/prefsUi.js:245
 msgid "Emoji name languages"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:245
+#: extension/gnome/prefsUi.js:246
 msgid "Emoji names and keywords in these languages are searched. Discord shortcodes like :joy: always work."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:248 extension/gnome/prefsUi.js:253
+#: extension/gnome/prefsUi.js:249 extension/gnome/prefsUi.js:254
 msgid "Add language"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:260 extension/gnome/prefsUi.js:343 extension/gnome/prefsUi.js:378
+#: extension/gnome/prefsUi.js:261 extension/gnome/prefsUi.js:345 extension/gnome/prefsUi.js:380
 msgid "Remove"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:283
+#: extension/gnome/prefsUi.js:285
 msgid "Edit code"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:283 extension/gnome/prefsUi.js:327
+#: extension/gnome/prefsUi.js:285 extension/gnome/prefsUi.js:329
 msgid "Add code"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:284
+#: extension/gnome/prefsUi.js:286
 msgid "Later, type :code and your emoji or text appears in the popup. :code: replaces it directly."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:288
+#: extension/gnome/prefsUi.js:290
 msgid "Code (without colons)"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:289
+#: extension/gnome/prefsUi.js:291
 msgid "Emoji or text"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:293 extension/gnome/prefsUi.js:455
+#: extension/gnome/prefsUi.js:295 extension/gnome/prefsUi.js:457
 msgid "Cancel"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:294
+#: extension/gnome/prefsUi.js:296
 msgid "Save"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:320
+#: extension/gnome/prefsUi.js:322
 msgid "Codes"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:322
+#: extension/gnome/prefsUi.js:324
 msgid "Custom codes"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:323
+#: extension/gnome/prefsUi.js:325
 msgid "Your own shortcodes for emoji or whole snippets of text, e.g. :shrug → ¯\\_(ツ)_/¯ or :br → “Best regards”. In the popup they come before emoji of the same name."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:334
+#: extension/gnome/prefsUi.js:336
 msgid "No custom codes yet"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:335
+#: extension/gnome/prefsUi.js:337
 msgid "Add one with + at the top right"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:341
+#: extension/gnome/prefsUi.js:343
 msgid "Edit"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:356
+#: extension/gnome/prefsUi.js:358
 msgid "Exceptions"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:358
+#: extension/gnome/prefsUi.js:360
 msgid "Emoji Everywhere stays quiet in these apps. You can also exclude the active app directly in Quick Settings (Emoji ▸)."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:359
+#: extension/gnome/prefsUi.js:361
 msgid "Emoji Everywhere stays quiet in these apps. This only works if the desktop reports the active app to the engine (on GNOME, the extension does)."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:361
+#: extension/gnome/prefsUi.js:363
 msgid "Add app"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:367
+#: extension/gnome/prefsUi.js:369
 msgid "Exclude app"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:373
+#: extension/gnome/prefsUi.js:375
 msgid "No exceptions"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:385
+#: extension/gnome/prefsUi.js:387
 msgid "Not working in an app at all?"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:387
+#: extension/gnome/prefsUi.js:389
 msgid "It probably runs on X11 without IBus support"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:388
+#: extension/gnome/prefsUi.js:390
 msgid "Typical for snaps or flatpaks that force X11 (e.g. VS Code as a snap). Check with “xlsclients” in a terminal. Fix: use the version from the package repository or start the app natively on Wayland (--enable-wayland-ime)."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:398
+#: extension/gnome/prefsUi.js:400
 msgid "Learned"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:400
+#: extension/gnome/prefsUi.js:402
 msgid "Frequently used"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:401
+#: extension/gnome/prefsUi.js:403
 #, c-format
 msgid "What you choose often moves up in the suggestions, even ahead of better matching names. Weights halve after %d days without use. You can adjust them here; 0 or 🗑 removes an emoji."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:420
+#: extension/gnome/prefsUi.js:422
 msgid "The engine is not running"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:421
+#: extension/gnome/prefsUi.js:423
 msgid "Showing the last saved state."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:426
+#: extension/gnome/prefsUi.js:428
 msgid "Nothing learned yet"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:436
+#: extension/gnome/prefsUi.js:438
 msgid "Forget"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:446
+#: extension/gnome/prefsUi.js:448
 msgid "Refresh"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:449
+#: extension/gnome/prefsUi.js:451
 msgid "Forget everything"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:452
+#: extension/gnome/prefsUi.js:454
 msgid "Reset learned emoji?"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:453
+#: extension/gnome/prefsUi.js:455
 msgid "All weights are deleted. The suggestions are back in their default order."
 msgstr ""
 
-#: extension/gnome/prefsUi.js:456
+#: extension/gnome/prefsUi.js:458
 msgid "Reset"
 msgstr ""
 
-#: extension/gnome/prefsUi.js:477
-msgid "System language"
-msgstr ""
-
-#: extension/gnome/prefsUi.js:480
-msgid "Language"
-msgstr ""
-
-#: extension/gnome/prefsUi.js:481
-msgid "Applies to the menu and the popup immediately and to this window when reopened"
-msgstr ""
-
-#: extension/gnome/settingsButton.js:19
+#: extension/gnome/settingsButton.js:21
 msgid "Settings"
 msgstr ""

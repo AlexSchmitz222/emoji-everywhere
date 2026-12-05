@@ -12,6 +12,11 @@ import Gtk from 'gi://Gtk';
 import {buildPreferences} from '../../extension/gnome/prefsUi.js';
 import {createPlatform} from '../../extension/gnome/platform.js';
 
+const path = GLib.build_filenamev([GLib.get_current_dir(), 'extension']);
+const [, bytes] = GLib.file_get_contents(GLib.build_filenamev([path, 'metadata.json']));
+const metadata = JSON.parse(new TextDecoder().decode(bytes));
+const ext = {path, metadata, gettext: s => s, ngettext: (s, p, n) => n === 1 ? s : p};
+
 Adw.init();
 const settings = new Gio.Settings({schema_id: 'org.gnome.shell.extensions.emoji-everywhere'});
 const window = new Adw.PreferencesWindow();
@@ -23,7 +28,8 @@ const platform = {
     engine: {...real.engine, getUsage: () => null},
     usage: {...real.usage, read: () => ({}), write: () => {}},
 };
-buildPreferences(window, settings, null, platform);
+settings.set_string('language', '');
+buildPreferences(window, settings, ext, platform);
 
 function find(widget, Type) {
     const found = [];
@@ -57,18 +63,19 @@ function check(label, got, want) {
         failures.push(`${label}: ${got}, expected ${want}`);
 }
 
-// Page 0: 0 status, 1 suggestions, 2 display, 3 languages
-check('suggestion rows', rows(0, 1), 4);
-check('language rows', rows(0, 3), 2);
+// Group 0 of every page is the header (logo, name, version).
+// Page 0: 1 status, 2 suggestions, 3 display, 4 languages
+check('suggestion rows', rows(0, 2), 4);
+check('language rows', rows(0, 4), 2);
 settings.set_strv('languages', ['en', 'de', 'fr']);
-check('language rows after adding fr', rows(0, 3), 3);
-check('custom code rows (empty)', rows(1, 0), 1);
+check('language rows after adding fr', rows(0, 4), 3);
+check('custom code rows (empty)', rows(1, 1), 1);
 settings.set_value('custom-codes', new GLib.Variant('a{ss}', {shrug: '¯\\_(ツ)_/¯', mfg: 'Mit freundlichen Grüßen'}));
-check('custom code rows after 2 codes', rows(1, 0), 2);
-check('excluded app rows (empty)', rows(2, 0), 1);
+check('custom code rows after 2 codes', rows(1, 1), 2);
+check('excluded app rows (empty)', rows(2, 1), 1);
 settings.set_strv('excluded-apps', ['firefox_firefox.desktop', 'doesnotexist.desktop']);
-check('excluded app rows after 2 apps', rows(2, 0), 2);
-check('learned emoji rows (none learned)', rows(3, 0), 2);
+check('excluded app rows after 2 apps', rows(2, 1), 2);
+check('learned emoji rows (none learned)', rows(3, 1), 2);
 
 if (failures.length > 0)
     throw new Error(`\n${failures.join('\n')}`);

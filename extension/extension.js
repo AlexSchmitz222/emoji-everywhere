@@ -26,18 +26,19 @@ import * as core from './core/logic.js';
 import {applyLanguage} from './gnome/language.js';
 import {ActionsService} from './gnome/actions.js';
 import {addToQuickMenuHeader, settingsButton} from './gnome/settingsButton.js';
+import {icon as namedIcon, setIconsDir} from './gnome/icons.js';
 
 const ICON = 'face-smile-symbolic';
 
 const EmojiToggle = GObject.registerClass(
 class EmojiToggle extends QuickMenuToggle {
     constructor(ext) {
-        super({title: 'Emoji', iconName: ICON, toggleMode: true});
+        super({title: 'Emoji', gicon: namedIcon(ICON), toggleMode: true});
         this._ext = ext;
         this._settings = ext.getSettings();
         this._settings.bind('enabled', this, 'checked', Gio.SettingsBindFlags.DEFAULT);
 
-        this.menu.setHeader(ICON, 'Emoji Everywhere', _('Type :name for emoji'));
+        this.menu.setHeader(namedIcon(ICON), 'Emoji Everywhere', _('Type :name for emoji'));
         addToQuickMenuHeader(this.menu, settingsButton('emoji-everywhere', () => {
             Main.panel.closeQuickSettings();
             ext.openPreferences();
@@ -97,6 +98,7 @@ class EmojiIndicator extends SystemIndicator {
 
 export default class EmojiEverywhereExtension extends Extension {
     enable() {
+        setIconsDir(this.dir.get_child('icons'), 'emoji-everywhere');
         this.focusedApp = null;
         this._appId = '';
         this._tracker = Shell.WindowTracker.get_default();
@@ -166,6 +168,7 @@ export default class EmojiEverywhereExtension extends Extension {
         setTranslator();
         this._tracker = null;
         this.focusedApp = null;
+        setIconsDir(null);
     }
 
     /** Keyboard shortcuts in Quick Actions can switch emoji input (core.emojiActions). */
@@ -186,14 +189,14 @@ export default class EmojiEverywhereExtension extends Extension {
             const on = !this._settings.get_boolean('enabled');
             this._settings.set_boolean('enabled', on);
             Main.osdWindowManager.showOne(global.display.get_current_monitor(),
-                Gio.Icon.new_for_string(ICON), on ? _('Emoji on') : _('Emoji off'), null, null);
+                namedIcon(ICON), on ? _('Emoji on') : _('Emoji off'), null, null);
             return true;
         }
         if (id === 'toggle-app' && this.focusedApp) {
             const app = this.focusedApp;
             const list = core.toggledExclusion(this._settings.get_strv('excluded-apps'), app.get_id());
             this._settings.set_strv('excluded-apps', list);
-            Main.osdWindowManager.showOne(global.display.get_current_monitor(), Gio.Icon.new_for_string(ICON),
+            Main.osdWindowManager.showOne(global.display.get_current_monitor(), namedIcon(ICON),
                 format(list.includes(app.get_id()) ? _('Emoji off in %s') : _('Emoji on in %s'), app.get_name()), null, null);
             return true;
         }

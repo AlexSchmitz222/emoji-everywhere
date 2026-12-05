@@ -9,16 +9,18 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 
-import {N_, _, format} from '../core/i18n.js';
+import {_, format} from '../core/i18n.js';
 import * as core from '../core/logic.js';
-import {LANGUAGE_NAMES, applyLanguage, availableLanguages, uiLocale} from './language.js';
+import {applyLanguage, uiLocale} from './language.js';
+import {iconName} from './icons.js';
+import {addLanguageGroup, addPage, preparePreferences} from './prefsCommon.js';
 import {createPlatform} from './platform.js';
 
 // ---------------------------------------------------------------- Building blocks
 
-function iconButton(iconName, tooltip, onClick) {
+function iconButton(icon, tooltip, onClick) {
     const b = new Gtk.Button({
-        icon_name: iconName, tooltip_text: tooltip,
+        icon_name: iconName(icon), tooltip_text: tooltip,
         valign: Gtk.Align.CENTER, css_classes: ['flat'],
     });
     b.connect('clicked', onClick);
@@ -127,8 +129,8 @@ function statusGroup(page, settings, platform) {
             running, ibusEngine, enabled: settings.get_boolean('enabled'), ...sources,
         });
         action = status.action;
-        icon.icon_name = {success: 'emblem-ok-symbolic', warning: 'dialog-warning-symbolic',
-            error: 'dialog-error-symbolic'}[status.state];
+        icon.icon_name = iconName({success: 'emblem-ok-symbolic', warning: 'dialog-warning-symbolic',
+            error: 'dialog-error-symbolic'}[status.state]);
         for (const c of ['success', 'warning', 'error'])
             icon.remove_css_class(c);
         icon.add_css_class(status.state);
@@ -182,7 +184,7 @@ function statusGroup(page, settings, platform) {
 }
 
 function generalPage(window, settings, platform, ext) {
-    const page = new Adw.PreferencesPage({title: _('General'), icon_name: 'face-smile-symbolic'});
+    const page = addPage(window, ext, _('General'), 'preferences-system-symbolic');
     page.add(statusGroup(page, settings, platform));
     const locale = uiLocale(settings.get_string('language'));
 
@@ -223,7 +225,6 @@ function generalPage(window, settings, platform, ext) {
 
     // Display
     const look = new Adw.PreferencesGroup({title: _('Display')});
-    look.add(languageRow(settings, ext));
     const names = new Adw.SwitchRow({
         title: _('Show names'),
         subtitle: _('On: list with names · Off: only emoji, side by side'),
@@ -265,6 +266,7 @@ function generalPage(window, settings, platform, ext) {
         });
     });
     page.add(lg);
+    addLanguageGroup(page, settings, ext);
     return page;
 }
 
@@ -316,8 +318,8 @@ function editCode(window, settings, oldCode = null) {
     dialog.present(window);
 }
 
-function codesPage(window, settings) {
-    const page = new Adw.PreferencesPage({title: _('Codes'), icon_name: 'document-edit-symbolic'});
+function codesPage(window, settings, ext) {
+    const page = addPage(window, ext, _('Codes'), 'document-edit-symbolic');
     const g = new Adw.PreferencesGroup({
         title: _('Custom codes'),
         description: _('Your own shortcodes for emoji or whole snippets of text, e.g. ' +
@@ -349,8 +351,8 @@ function codesPage(window, settings) {
     return page;
 }
 
-function appsPage(window, settings, platform) {
-    const page = new Adw.PreferencesPage({title: 'Apps', icon_name: 'view-app-grid-symbolic'});
+function appsPage(window, settings, platform, ext) {
+    const page = addPage(window, ext, 'Apps', 'view-app-grid-symbolic');
 
     const g = new Adw.PreferencesGroup({
         title: _('Exceptions'),
@@ -394,8 +396,8 @@ function appsPage(window, settings, platform) {
     return page;
 }
 
-function learnedPage(window, platform) {
-    const page = new Adw.PreferencesPage({title: _('Learned'), icon_name: 'starred-symbolic'});
+function learnedPage(window, platform, ext) {
+    const page = addPage(window, ext, _('Learned'), 'starred-symbolic');
     const g = new Adw.PreferencesGroup({
         title: _('Frequently used'),
         description: format(_('What you choose often moves up in the suggestions, even ahead of ' +
@@ -472,42 +474,17 @@ function learnedPage(window, platform) {
     return page;
 }
 
-/** Language of the extension: system language or one of the bundled translations. */
-function languageRow(settings, ext) {
-    const languages = [['', N_('System language')],
-        ...(ext ? availableLanguages(ext) : ['en']).map(code => [code, LANGUAGE_NAMES[code] ?? code])];
-    const row = new Adw.ComboRow({
-        title: _('Language'),
-        subtitle: _('Applies to the menu and the popup immediately and to this window when reopened'),
-        model: Gtk.StringList.new(languages.map(([, label]) => _(label))),
-    });
-    const sync = () => {
-        const i = languages.findIndex(([code]) => code === settings.get_string('language'));
-        row.selected = Math.max(i, 0);
-    };
-    sync();
-    row.connect('notify::selected', () => {
-        const code = languages[row.selected]?.[0] ?? '';
-        if (settings.get_string('language') !== code)
-            settings.set_string('language', code);
-    });
-    const id = settings.connect('changed::language', sync);
-    row.connect('destroy', () => settings.disconnect(id));
-    return row;
-}
-
 /**
  * window: Adw.PreferencesWindow, settings: Gio.Settings,
  * ext: ExtensionPreferences, or a stand-in with path, metadata, gettext and ngettext (tests);
- * null leaves the language alone. platform: see platform.js
+ * platform: see platform.js
  */
 export function buildPreferences(window, settings, ext, platform = createPlatform()) {
-    if (ext)
-        applyLanguage(ext, settings.get_string('language'));
-    window.set_default_size(640, 760);
+    applyLanguage(ext, settings.get_string('language'));
+    preparePreferences(window, ext, 'emoji-everywhere');
     window.search_enabled = true;
-    window.add(generalPage(window, settings, platform, ext));
-    window.add(codesPage(window, settings));
-    window.add(appsPage(window, settings, platform));
-    window.add(learnedPage(window, platform));
+    generalPage(window, settings, platform, ext);
+    codesPage(window, settings, ext);
+    appsPage(window, settings, platform, ext);
+    learnedPage(window, platform, ext);
 }
